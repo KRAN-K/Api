@@ -1,0 +1,69 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/win/*.exe
+            dist/win/*.exe.blockmap
+            dist/win/latest.yml
+  extension-and-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14' }
+      - name: Extension zip
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          node scripts/build-extension.js
+          mkdir -p out
+          (cd dist/extension && zip -qr "../../out/ApiKeyVault-extension-$VERSION.zip" .)
+      - name: APK (only when the signing secrets exist)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::warning::APK skipped: add ANDROID_KEYSTORE_B64 and ANDROID_KEYSTORE_PASSWORD secrets"; exit 0; fi
+          VERSION=$(node -p "require('./package.json').version")
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.jks"
+          ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/key.jks" gradle -p android :app:assembleRelease
+          cp android/app/build/outputs/apk/release/app-release.apk "out/ApiKeyVault-$VERSION.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: other, path: out/* }
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, extension-and-apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          gh release create "$GITHUB_REF_NAME" files/* --title "API Key Vault $GITHUB_REF_NAME" --generate-notes

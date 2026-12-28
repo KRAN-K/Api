@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+
+def pkg = new groovy.json.JsonSlurper().parse(file('../../package.json'))
+def v = pkg.version.tokenize('.').collect { it.toInteger() }
+def keystore = System.getenv('ANDROID_KEYSTORE_FILE')
+
+android {
+    namespace 'com.krank.apikeyvault'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.krank.apikeyvault'
+        minSdk 26
+        targetSdk 35
+        versionName pkg.version
+        versionCode v[0] * 10000 + v[1] * 100 + v[2]
+    }
+    sourceSets { main { assets.srcDirs = ['../../app'] } }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias 'apikeyvault'
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes { release { if (keystore) signingConfig signingConfigs.release } }
+}

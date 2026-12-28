@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src https:; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+<title>API Key Vault</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>API Key Vault</h1>
+  <nav id="nav" hidden>
+    <button id="addBtn" class="primary">Add key</button>
+    <button id="testAllBtn">Test all</button>
+    <button id="syncBtn">Sync</button>
+    <button id="settingsBtn">Settings</button>
+    <button id="lockBtn">Lock</button>
+  </nav>
+</header>
+<div id="banner" hidden></div>
+<div id="status" role="status"></div>
+<main id="view"></main>
+<script src="js/version.js"></script>
+<script src="js/platform.js"></script>
+<script src="js/vault.js"></script>
+<script src="js/providers.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/updater.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

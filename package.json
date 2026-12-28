@@ -1,0 +1,54 @@
+{
+  "name": "api-key-vault",
+  "productName": "API Key Vault",
+  "version": "1.0.0",
+  "description": "Encrypted API key storage with status and limit checks, Google sync and updates",
+  "author": "KRAN-K",
+  "main": "desktop/main.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "electron .",
+    "build:ext": "node scripts/build-extension.js",
+    "build:win": "electron-builder --win --publish never",
+    "version": "node scripts/set-version.js && git add app/js/version.js"
+  },
+  "build": {
+    "appId": "com.krank.apikeyvault",
+    "directories": {
+      "output": "dist/win"
+    },
+    "files": [
+      "desktop/**",
+      "app/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "ApiKeyVault-Setup-${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "ApiKeyVault-Portable-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "KRAN-K",
+        "repo": "api"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
+}
