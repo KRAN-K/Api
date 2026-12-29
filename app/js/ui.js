@@ -635,18 +635,59 @@
     return { portable, info: await Updater.check(P.http, APP_VERSION, portable ? 'portable' : P.kind) };
   }
 
+  async function getUpdate(found) {
+    const { portable, info } = found;
+    if (P.kind !== 'windows' || portable) return P.openUrl(info.url);
+    say('Downloading update…');
+    try { await desktop.installUpdate(); } catch (e) { say('Update failed: ' + e.message); P.openUrl(info.url); }
+  }
+
+  // The version button and banner show what the last check found.
+  let update = null, checkedAt = 0;
+  function showUpdate(found) {
+    update = found.info.available ? found : null;
+    const version = $('#verBtn'), banner = $('#banner');
+    version.textContent = 'v' + APP_VERSION + (update ? ' → v' + update.info.version : '');
+    version.title = update ? 'Update available. Tap to get it.' : 'Tap to check for updates';
+    version.classList.toggle('update', !!update);
+    banner.textContent = update ? update.info.message + ' Tap here to update.' : '';
+    banner.hidden = !update;
+  }
+  async function lookForUpdate() {
+    checkedAt = Date.now();
+    const found = await updateInfo();
+    showUpdate(found);
+    return found;
+  }
+  async function offerUpdate() {
+    if (!update) {
+      say('Checking for updates…');
+      try {
+        const { info } = await lookForUpdate();
+        if (!info.available) return say(info.message);
+      } catch (e) { return say('Could not check: ' + e.message); }
+    }
+    say(update.info.message);
+    if (confirm(update.info.message + ' Get it now?')) await getUpdate(update);
+  }
+  // Look at start-up, then every hour, and when you come back to the app after an hour.
+  const HOUR = 3600000;
+  const quietCheck = () => lookForUpdate().catch(() => {}); // offline is not worth a message
+  setInterval(quietCheck, HOUR);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - checkedAt >= HOUR) quietCheck(); });
+  $('#verBtn').textContent = 'v' + APP_VERSION;
+  $('#verBtn').onclick = offerUpdate;
+  $('#banner').onclick = offerUpdate;
+
   async function checkUpdate(out) {
     out.replaceChildren(h('p', {}, 'Checking…'));
     try {
-      const { portable, info } = await updateInfo();
+      const found = await lookForUpdate();
+      const { portable, info } = found;
       if (!info.available) return out.replaceChildren(h('p', {}, info.message));
       const auto = P.kind === 'windows' && !portable;
       out.replaceChildren(...[h('p', {}, info.message), info.notes ? h('p', { className: 'muted' }, info.notes.slice(0, 600)) : null,
-        h('button', { className: 'primary', onclick: async () => {
-          if (!auto) return P.openUrl(info.url);
-          say('Downloading update…');
-          try { await desktop.installUpdate(); } catch (e) { say('Update failed: ' + e.message); P.openUrl(info.url); }
-        } }, auto ? 'Update and restart' : 'Download update'),
+        h('button', { className: 'primary', onclick: () => getUpdate(found) }, auto ? 'Update and restart' : 'Download update'),
         P.kind === 'extension' ? h('p', { className: 'muted' }, 'Unzip over your extension folder, then press Reload on chrome://extensions.') : null].filter(Boolean));
     } catch (e) { out.replaceChildren(h('p', {}, 'Could not check: ' + e.message)); }
   }
@@ -666,10 +707,5 @@
     if (auto.onClose && (await P.store.get(VKEY))) { P.bio.disable(); await P.store.set('dropGoogle', true); }
     lockScreen(true);
   });
-  updateInfo().then(({ info }) => {
-    if (!info.available) return;
-    const b = $('#banner');
-    b.textContent = info.message + ' Open Settings → Updates.';
-    b.hidden = false;
-  }).catch(() => {});
+  quietCheck();
 })();

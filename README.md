@@ -49,6 +49,7 @@ Use the same Google account and the same password or PIN on every device. The ex
 ## Developer extras
 
 * Themes: Crimson (default), Terminal, Dracula, Ocean and Light (**Settings → Theme**).
+* The version number at the top checks for updates when tapped. The app also checks at start-up, hourly while open, and when you return to it.
 * Key cards start folded to just the name; tap the arrow for details, account facts and limits.
 * Upload a `.txt` or `.env` file (**Settings → Import and export**) and review the keys found before importing.
 * **Log in with Google** is on the first screen; tick the box once to skip typing.
