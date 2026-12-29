@@ -259,8 +259,14 @@
           data.entries = data.entries.map((x) => (x.id === e.id ? Vault.tombstone(x) : x)); log('deleted ' + (e.label || p.name)); save(); home();
         } }, 'Yes, delete'))) }, 'Delete this key…'));
     askDelete();
+    // Test from the closed card: the click must not also open or close it.
+    const quick = h('button', { className: 'quick', 'aria-label': 'Test ' + (e.label || p.name), onclick: async (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      quick.disabled = true; quick.textContent = 'Testing…';
+      try { await test(e); } finally { quick.disabled = false; quick.textContent = 'Test'; }
+    } }, 'Test');
     return h('details', { className: 'card fold', open: opened.has(e.id), ontoggle: (ev) => { opened[ev.target.open ? 'add' : 'delete'](e.id); } },
-      h('summary', {}, h('span', { className: 'arrow', 'aria-hidden': 'true' }), h('h3', {}, e.label || p.name), due ? h('span', { className: 'due' }, due === 'past' ? 'expired' : 'expires soon') : null, h('span', { className: 'dot ' + state, title: state, 'aria-label': state })),
+      h('summary', {}, h('span', { className: 'arrow', 'aria-hidden': 'true' }), h('h3', {}, e.label || p.name), due ? h('span', { className: 'due' }, due === 'past' ? 'expired' : 'expires soon') : null, quick, h('span', { className: 'dot ' + state, title: state, 'aria-label': state })),
       h('div', { className: 'spread' }, h('div', { className: 'muted' }, p.name), h('span', { className: 'pill ' + state }, state)),
       expiry(e) ? h('div', { className: 'muted' }, expiry(e) === 'past' ? 'This key has EXPIRED.' : 'This key expires SOON.') : null,
       keyEl,
