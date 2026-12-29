@@ -79,5 +79,23 @@
     return ['curl -i', req.method && req.method !== 'GET' ? '-X ' + req.method : '', ...Object.entries(req.headers || {}).filter(([k]) => !/dangerous/.test(k)).map(([k, v]) => '-H ' + sq(`${k}: ${v}`)), sq(req.url)].filter(Boolean).join(' ');
   }
 
-  g.Tools = { detect, envName, toEnv, fromEnv, fromText, curl };
+  const KINDS = [[/^sk-ant-admin/, 'Anthropic admin key'], [/^sk-ant-/, 'Anthropic API key'], [/^sk-or-/, 'OpenRouter key'], [/^sk-proj-/, 'OpenAI project key'], [/^sk-svcacct-/, 'OpenAI service account key'], [/^sk-admin-/, 'OpenAI admin key'], [/^github_pat_/, 'GitHub fine-grained token'], [/^ghp_/, 'GitHub classic token'], [/^gh[ousr]_/, 'GitHub app token'], [/^sk_live_/, 'Stripe LIVE secret key'], [/^sk_test_/, 'Stripe test secret key'], [/^rk_(live|test)_/, 'Stripe restricted key'], [/^AIza/, 'Google API key'], [/^gsk_/, 'Groq key'], [/^xai-/, 'xAI key'], [/^hf_/, 'Hugging Face token'], [/^r8_/, 'Replicate token']];
+  const PAGES = { openai: 'https://platform.openai.com/api-keys', anthropic: 'https://console.anthropic.com/settings/keys', gemini: 'https://aistudio.google.com/apikey', openrouter: 'https://openrouter.ai/settings/keys', groq: 'https://console.groq.com/keys', mistral: 'https://console.mistral.ai/api-keys', deepseek: 'https://platform.deepseek.com/api_keys', xai: 'https://console.x.ai', together: 'https://api.together.xyz/settings/api-keys', cohere: 'https://dashboard.cohere.com/api-keys', huggingface: 'https://huggingface.co/settings/tokens', replicate: 'https://replicate.com/account/api-tokens', elevenlabs: 'https://elevenlabs.io/app/settings/api-keys', github: 'https://github.com/settings/tokens', stripe: 'https://dashboard.stripe.com/apikeys' };
+
+  // What can be said about a key without sending it anywhere.
+  function about(e) {
+    const date = (t) => (t ? new Date(t).toLocaleDateString() : null);
+    const days = e.expires ? Math.ceil((Date.parse(e.expires) - Date.now()) / 86400000) : null;
+    return [
+      ['Key type', KINDS.find(([re]) => re.test(e.key))?.[1]],
+      ['Variable name', envName(e)],
+      ['Length', e.key.length + ' characters'],
+      ['Ends with', e.key.length > 10 ? e.key.slice(-4) : null],
+      ['Added', date(e.createdAt)],
+      ['Last changed', date(e.updatedAt)],
+      ['Expires', e.expires ? `${e.expires} (${days < 0 ? 'past' : days + ' days left'})` : null]
+    ].filter(([, v]) => v);
+  }
+
+  g.Tools = { about, pages: PAGES, detect, envName, toEnv, fromEnv, fromText, curl };
 })(globalThis);

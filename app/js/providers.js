@@ -15,6 +15,9 @@
   }
 
   const rateHeaders = (r) => Object.entries(r.headers || {}).filter(([k]) => /ratelimit|rate-limit|retry-after|token-expiration|oauth-scopes/.test(k));
+  // Only the facts a service actually sent back.
+  const facts = (pairs) => pairs.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)]);
+  const who = (r) => facts([['Organization', r.headers?.['openai-organization'] || r.headers?.['anthropic-organization-id']], ['Project', r.headers?.['openai-project']]]);
   const modelRows = (list) => (list.length ? [['Models available', String(list.length)], ['Models', list.slice(0, 15).join(', ') + (list.length > 15 ? ', …' : '')]] : []);
   const ids = (b) => (Array.isArray(b) ? b : b.data || []).map((m) => m.id).filter(Boolean);
 
@@ -25,7 +28,7 @@
       async check(e, http, deep) {
         const r = await http({ url: base + '/models', headers: bearer(e.key) });
         const list = r.status === 200 ? ids(json(r)) : [];
-        const out = { res: r, rows: modelRows(list) };
+        const out = { res: r, rows: [...modelRows(list), ...who(r)] };
         if (deep && r.status === 200) {
           const model = prefer.find((p) => list.includes(p));
           if (!model) { out.rows.push(['Deep check', 'Skipped: no suitable low-cost model found']); return out; }
@@ -48,7 +51,7 @@
         const headers = { 'x-api-key': e.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
         const r = await http({ url: 'https://api.anthropic.com/v1/models', headers });
         const l = r.status === 200 ? ids(json(r)) : [];
-        const out = { res: r, rows: modelRows(l) };
+        const out = { res: r, rows: [...modelRows(l), ...who(r)] };
         if (deep && l.length) {
           const model = l.find((m) => m.includes('haiku')) || l[l.length - 1];
           const c = await http({ url: 'https://api.anthropic.com/v1/messages', method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }) });
@@ -76,7 +79,7 @@
       async check(e, http) {
         const r = await http({ url: 'https://openrouter.ai/api/v1/key', headers: bearer(e.key) });
         const d = json(r).data;
-        const rows = d ? [['Credit limit', show(d.limit)], ['Credit remaining', show(d.limit_remaining)], ['Used', show(d.usage)], ['Free tier', d.is_free_tier ? 'yes' : 'no']] : [];
+        const rows = d ? [['Credit limit', show(d.limit)], ['Credit remaining', show(d.limit_remaining)], ['Used', show(d.usage)], ['Free tier', d.is_free_tier ? 'yes' : 'no'], ...facts([['Key name', d.label], ['Used today', d.usage_daily], ['Used this week', d.usage_weekly], ['Used this month', d.usage_monthly], ['Limit resets', d.limit_reset], ['Expires', d.expires_at], ['Management key', d.is_management_key ?? d.is_provisioning_key]])] : [];
         return { res: r, rows };
       }
     },
@@ -86,7 +89,9 @@
       name: 'DeepSeek', hosts: ['https://api.deepseek.com'], note: 'Reports account balance.',
       async check(e, http) {
         const r = await http({ url: 'https://api.deepseek.com/user/balance', headers: bearer(e.key) });
-        return { res: r, rows: (json(r).balance_infos || []).map((x) => ['Balance ' + x.currency, x.total_balance]) };
+        const b = json(r);
+        const rows = (b.balance_infos || []).flatMap((x) => facts([['Balance ' + x.currency, x.total_balance], ['Granted ' + x.currency, x.granted_balance], ['Topped up ' + x.currency, x.topped_up_balance]]));
+        return { res: r, rows: [...facts([['Balance usable', b.is_available]]), ...rows] };
       }
     },
     xai: {
@@ -94,7 +99,7 @@
       async check(e, http) {
         const r = await http({ url: 'https://api.x.ai/v1/api-key', headers: bearer(e.key) });
         const b = json(r);
-        const rows = r.status === 200 ? [['Permissions', (b.acls || []).join(', ')], ['Key blocked', b.api_key_blocked ? 'yes' : 'no'], ['Key disabled', b.api_key_disabled ? 'yes' : 'no'], ['Team blocked', b.team_blocked ? 'yes' : 'no']] : [];
+        const rows = r.status === 200 ? [['Permissions', (b.acls || []).join(', ')], ['Key blocked', b.api_key_blocked ? 'yes' : 'no'], ['Key disabled', b.api_key_disabled ? 'yes' : 'no'], ['Team blocked', b.team_blocked ? 'yes' : 'no'], ...facts([['Key name', b.name], ['Team', b.team_id], ['Created', b.create_time?.slice(0, 10)]])] : [];
         const blocked = b.api_key_blocked || b.api_key_disabled || b.team_blocked;
         return { res: blocked ? { ...r, status: 403 } : r, rows };
       }
@@ -104,7 +109,8 @@
       name: 'Cohere', hosts: ['https://api.cohere.com'], note: 'Limits are on the Cohere dashboard.',
       async check(e, http) {
         const r = await http({ url: 'https://api.cohere.com/v1/check-api-key', method: 'POST', headers: bearer(e.key) });
-        return { res: json(r).valid === false ? { ...r, status: 401 } : r, rows: [] };
+        const b = json(r);
+        return { res: b.valid === false ? { ...r, status: 401 } : r, rows: facts([['Organization', b.organization_id], ['Owner', b.owner_id]]) };
       }
     },
     huggingface: {
@@ -112,7 +118,7 @@
       async check(e, http) {
         const r = await http({ url: 'https://huggingface.co/api/whoami-v2', headers: bearer(e.key) });
         const b = json(r);
-        return { res: r, rows: b.name ? [['Account', b.name], ['Token role', b.auth?.accessToken?.role || '?']] : [] };
+        return { res: r, rows: b.name ? [['Account', b.name], ['Token role', b.auth?.accessToken?.role || '?'], ...facts([['Token name', b.auth?.accessToken?.displayName], ['Full name', b.fullname], ['Email', b.email], ['Organizations', (b.orgs || []).map((o) => o.name).join(', ')]])] : [] };
       }
     },
     replicate: {
@@ -120,7 +126,7 @@
       async check(e, http) {
         const r = await http({ url: 'https://api.replicate.com/v1/account', headers: bearer(e.key) });
         const b = json(r);
-        return { res: r, rows: b.username ? [['Account', b.username], ['Type', b.type]] : [] };
+        return { res: r, rows: b.username ? [['Account', b.username], ['Type', b.type], ...facts([['Name', b.name], ['Website', b.github_url]])] : [] };
       }
     },
     elevenlabs: {
@@ -128,7 +134,7 @@
       async check(e, http) {
         const r = await http({ url: 'https://api.elevenlabs.io/v1/user/subscription', headers: { 'xi-api-key': e.key } });
         const b = json(r);
-        const rows = r.status === 200 ? [['Plan', b.tier], ['Characters used', `${b.character_count} of ${b.character_limit}`], ['Resets', b.next_character_count_reset_unix ? new Date(b.next_character_count_reset_unix * 1000).toLocaleDateString() : '?']] : [];
+        const rows = r.status === 200 ? [['Plan', b.tier], ['Characters used', `${b.character_count} of ${b.character_limit}`], ['Resets', b.next_character_count_reset_unix ? new Date(b.next_character_count_reset_unix * 1000).toLocaleDateString() : '?'], ...facts([['Subscription', b.status], ['Voices', b.voice_limit !== undefined ? `${b.voice_slots_used ?? '?'} of ${b.voice_limit}` : undefined], ['Currency', b.currency?.toUpperCase()]])] : [];
         return { res: r, rows };
       }
     },
@@ -137,14 +143,17 @@
       async check(e, http) {
         const r = await http({ url: 'https://api.github.com/user', headers: { ...bearer(e.key), Accept: 'application/vnd.github+json', 'User-Agent': 'ApiKeyVault' } });
         const b = json(r);
-        return { res: r, rows: [...(b.login ? [['Account', b.login]] : []), ...rateHeaders(r)] };
+        const account = facts([['Account', b.login], ['Name', b.name], ['Email', b.email], ['Account type', b.type], ['Plan', b.plan?.name], ['Public repos', b.public_repos], ['Private repos', b.total_private_repos], ['Member since', b.created_at?.slice(0, 10)]]);
+        return { res: r, rows: [...account, ...rateHeaders(r)] };
       }
     },
     stripe: {
       name: 'Stripe', hosts: ['https://api.stripe.com'], note: 'Restricted keys may be refused the balance check while still working.',
       async check(e, http) {
         const r = await http({ url: 'https://api.stripe.com/v1/balance', headers: bearer(e.key) });
-        return { res: r, rows: r.status === 200 ? [['Mode', json(r).livemode ? 'LIVE' : 'test']] : [] };
+        const b = json(r);
+        const money = (list) => (list || []).map((x) => `${(x.amount / 100).toFixed(2)} ${x.currency.toUpperCase()}`).join(', ');
+        return { res: r, rows: r.status === 200 ? [['Mode', b.livemode ? 'LIVE' : 'test'], ...facts([['Available', money(b.available)], ['Pending', money(b.pending)]])] : [] };
       }
     },
     custom: {

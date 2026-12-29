@@ -238,14 +238,20 @@
   });
   ['click', 'keydown', 'touchstart'].forEach((e) => document.addEventListener(e, bump, { passive: true }));
 
+  const opened = new Set(); // cards you have unfolded stay unfolded while the list redraws
+  const table = (rows) => h('table', {}, rows.map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v))));
+
   function card(e) {
     const c = e.lastCheck;
     const p = Providers.list[e.provider] || Providers.list.custom;
     const keyEl = h('div', { className: 'key' }, mask(e.key));
     const reveal = h('button', { onclick: () => { const hidden = reveal.textContent === 'Show'; keyEl.textContent = hidden ? e.key : mask(e.key); reveal.textContent = hidden ? 'Hide' : 'Show'; } }, 'Show');
-    return h('div', { className: 'card' },
-      h('div', { className: 'spread' }, h('h3', {}, e.label || p.name), h('span', { className: 'pill ' + (c?.status || 'untested') }, c?.status || 'untested')),
-      h('div', { className: 'muted' }, p.name + ' · $' + Tools.envName(e) + (e.expires ? ' · expires ' + e.expires + (expiry(e) === 'past' ? ' (PAST)' : expiry(e) === 'soon' ? ' (SOON)' : '') : '')),
+    const state = c?.status || 'untested';
+    const page = Tools.pages[e.provider];
+    return h('details', { className: 'card fold', open: opened.has(e.id), ontoggle: (ev) => { opened[ev.target.open ? 'add' : 'delete'](e.id); } },
+      h('summary', {}, h('span', { className: 'arrow', 'aria-hidden': 'true' }), h('h3', {}, e.label || p.name), h('span', { className: 'dot ' + state, title: state, 'aria-label': state })),
+      h('div', { className: 'spread' }, h('div', { className: 'muted' }, p.name), h('span', { className: 'pill ' + state }, state)),
+      expiry(e) ? h('div', { className: 'muted' }, expiry(e) === 'past' ? 'This key has EXPIRED.' : 'This key expires SOON.') : null,
       keyEl,
       h('div', { className: 'row' },
         h('button', { onclick: () => copyText(e.key, 'Key') }, 'Copy'),
@@ -259,11 +265,14 @@
           if (!confirm(`Delete "${e.label || p.name}" on all synced devices?`)) return;
           data.entries = data.entries.map((x) => (x.id === e.id ? Vault.tombstone(x) : x)); log('deleted ' + (e.label || p.name)); save(); home();
         } }, 'Delete')),
-      h('details', {},
-        h('summary', { className: 'muted' }, c ? `Limits and details · ${c.message} · ${new Date(c.at).toLocaleString()}` : 'Limits and details'),
-        c?.rows?.length ? h('table', {}, c.rows.map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v)))) : h('p', { className: 'muted' }, c ? 'This check returned no limit details.' : 'Not tested yet.'),
-        h('p', { className: 'muted' }, p.note),
-        e.notes ? h('p', {}, e.notes) : null));
+      h('h4', {}, 'Details'),
+      table(Tools.about(e)),
+      h('h4', {}, 'Account and limits'),
+      h('p', { className: 'muted' }, c ? `${c.message} · checked ${new Date(c.at).toLocaleString()}` : 'Press Test to read account details and limits.'),
+      c?.rows?.length ? table(c.rows) : null,
+      h('p', { className: 'muted' }, p.note),
+      e.notes ? [h('h4', {}, 'Notes'), h('p', {}, e.notes)] : null,
+      page ? h('button', { onclick: () => P.openUrl(page) }, 'Open provider’s key page') : null);
   }
 
   function expiry(e) {
@@ -281,23 +290,22 @@
   };
   let filterName = 'all';
 
+  let query = '';
   function home() {
-    const search = h('input', { type: 'search', placeholder: 'grep name, provider or note…' });
+    const search = h('input', { type: 'search', placeholder: 'grep name, provider or note…', value: query });
     const list = h('div', {});
     const stats = h('div', { className: 'stats' });
     const draw = () => {
-      const q = search.value.toLowerCase();
+      query = search.value;
+      const q = query.toLowerCase();
       const items = live().filter(FILTERS[filterName]).filter((e) => [e.label, Providers.list[e.provider]?.name, e.notes].join(' ').toLowerCase().includes(q));
-      list.replaceChildren(...(items.length ? items.map(card) : [h('p', { className: 'muted' }, live().length ? '// no matches' : '// no keys yet. Choose “Add key” or upload a .txt file.')]));
+      list.replaceChildren(...(items.length ? items.map(card) : [h('p', { className: 'muted' }, live().length ? '// no matches' : '// no keys yet. Choose “Add key”, or import a file under Settings.')]));
       stats.replaceChildren(...Object.entries(FILTERS).map(([name, match]) => h('button', { className: 'stat' + (name === filterName ? ' on' : ''), onclick: () => { filterName = name; draw(); } },
         h('b', {}, String(live().filter(match).length)), h('span', {}, name))));
     };
     search.addEventListener('input', draw);
     draw();
-    show(stats, h('div', { className: 'card' }, search,
-      h('div', { className: 'row tools' },
-        h('button', { onclick: importText }, 'Upload .txt / .env'),
-        h('button', { onclick: () => (live().length ? copyText(Tools.toEnv(live()), 'All keys as .env') : say('No keys to export.')) }, 'Copy all as .env'))), list);
+    show(stats, h('div', { className: 'card' }, search), list);
   }
 
   function importText() {
@@ -334,7 +342,7 @@
       h('h2', {}, 'Import from text'),
       h('p', { className: 'muted' }, 'Choose a .txt or .env file, or paste. Names, expiry dates (YYYY-MM-DD) and “note:” lines are picked up. Delete the file afterwards: it is not encrypted.'),
       field('File', file), text, found,
-      h('div', { className: 'row tools' }, importButton, h('button', { type: 'button', onclick: home }, 'Cancel'))));
+      h('div', { className: 'row tools' }, importButton, h('button', { type: 'button', onclick: settings }, 'Cancel'))));
   }
 
   function showLog() {
@@ -538,8 +546,11 @@
 
     const backup = h('textarea', { rows: 4, placeholder: 'Encrypted backup text appears here, or paste one to import' });
     const updateOut = h('div', {});
-    show(
-      h('div', { className: 'card' }, h('button', { onclick: () => { cancelLogin = true; home(); } }, '← Back to keys')),
+    const sections = [
+      h('div', { className: 'card' }, h('h2', {}, 'Import and export'),
+        h('div', { className: 'row' },
+          h('button', { onclick: importText }, 'Upload .txt / .env'),
+          h('button', { onclick: () => (live().length ? copyText(Tools.toEnv(live()), 'All keys as .env') : say('No keys to export.')) }, 'Copy all as .env'))),
       h('div', { className: 'card' }, h('h2', {}, 'Google sync'),
         g?.via
           ? [h('p', {}, 'Signed in as ' + (g.email || 'your Google account')), h('div', { className: 'row' }, h('button', { onclick: () => doSync(false) }, 'Sync now'),
@@ -563,7 +574,15 @@
               data.entries = Vault.merge(data.entries, o.value.entries);
               await save(); say('Backup imported.');
             } catch (e) { say('Import failed: ' + e.message); }
-          } }, 'Import'))));
+          } }, 'Import')))
+    ].filter(Boolean);
+    const none = h('p', { className: 'muted', hidden: true }, '// no setting matches');
+    const find = h('input', { type: 'search', placeholder: 'Search settings…', oninput: () => {
+      const q = find.value.trim().toLowerCase();
+      sections.forEach((s) => { s.hidden = !s.textContent.toLowerCase().includes(q); });
+      none.hidden = sections.some((s) => !s.hidden);
+    } });
+    show(h('div', { className: 'card' }, h('button', { onclick: () => { cancelLogin = true; home(); } }, '← Back to keys'), find), ...sections, none);
   }
 
   async function googleLogin(on) {

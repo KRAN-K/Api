@@ -49,7 +49,8 @@ Use the same Google account and the same password or PIN on every device. The ex
 ## Developer extras
 
 * Themes: Crimson (default), Terminal, Dracula, Ocean and Light (**Settings → Theme**).
-* Upload a `.txt` or `.env` file and review the keys found before importing.
+* Key cards start folded to just the name; tap the arrow for details, account facts and limits.
+* Upload a `.txt` or `.env` file (**Settings → Import and export**) and review the keys found before importing.
 * **Log in with Google** is on the first screen; tick the box once to skip typing.
 * The provider is picked automatically when you paste a key.
 * Copy one key or all of them as `.env` lines. Copy the test request as `curl`.

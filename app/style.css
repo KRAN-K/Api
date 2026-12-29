@@ -36,3 +36,9 @@ button.google{display:block;width:100%;font-weight:600;border-color:var(--accent
 .tools{margin-top:10px}.key{background:var(--bg);border:1px dashed var(--line);border-radius:6px;padding:6px 8px}
 pre.log{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:60vh;overflow:auto;margin:0 0 8px}
 :root:not([data-theme]) .prompt,[data-theme=crimson] .prompt{color:#ff3b47}
+
+.fold>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}.fold>summary::-webkit-details-marker{display:none}
+.fold>summary h3{margin:0;flex:1;min-width:0;overflow-wrap:anywhere}.fold[open]>summary{margin-bottom:10px}
+.arrow::before{content:'▸';color:var(--accent);font-size:18px}.fold[open] .arrow::before{content:'▾'}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--muted);flex:none}.dot.active{background:#3fb950}.dot.invalid,.dot.nocredit{background:#ff5c6c}.dot.limited,.dot.ratelimited,.dot.unknown{background:#e3a008}
+.fold h4{margin:14px 0 6px}.fold td{overflow-wrap:anywhere;vertical-align:top}.card>input[type=search]{margin-top:10px}
