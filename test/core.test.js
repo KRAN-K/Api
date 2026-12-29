@@ -166,13 +166,24 @@ test('expiry dates and renew links', () => {
 
 test('self-update: unzips a release and refuses a wrong one', async () => {
   require('../app/js/selfupdate.js');
-  const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zip-'));
-  fs.mkdirSync(path.join(dir, 'js'));
-  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ version: '9.0.0', key: 'k' }));
-  fs.writeFileSync(path.join(dir, 'js', 'a.js'), 'let a = 1;\n'.repeat(200));
-  execFileSync('zip', ['-qr', 'out.zip', 'manifest.json', 'js'], { cwd: dir });
-  const bytes = new Uint8Array(fs.readFileSync(path.join(dir, 'out.zip')));
+  // Build the zip here: the Windows build machine has no zip command.
+  const zlib = require('zlib');
+  const zip = (entries) => {
+    const local = [], central = [];
+    let at = 0;
+    for (const [name, content] of entries) {
+      const data = zlib.deflateRawSync(content), n = Buffer.from(name);
+      const l = Buffer.alloc(30), c = Buffer.alloc(46);
+      l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(8, 8); l.writeUInt32LE(data.length, 18); l.writeUInt16LE(n.length, 26);
+      c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(data.length, 20); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+      local.push(l, n, data); central.push(c, n);
+      at += 30 + n.length + data.length;
+    }
+    const size = central.reduce((t, x) => t + x.length, 0), end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(size, 12); end.writeUInt32LE(at, 16);
+    return new Uint8Array(Buffer.concat([...local, ...central, end]));
+  };
+  const bytes = zip([['manifest.json', JSON.stringify({ version: '9.0.0', key: 'k' })], ['js/a.js', 'let a = 1;\n'.repeat(200)]]);
   const digest = 'sha256:' + require('crypto').createHash('sha256').update(bytes).digest('hex');
   const files = await globalThis.SelfUpdate.unpack(bytes, { digest, version: '9.0.0', key: 'k' });
   assert.equal(new TextDecoder().decode(files.get('js/a.js')), 'let a = 1;\n'.repeat(200));
