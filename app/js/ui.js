@@ -386,6 +386,8 @@
 
   async function test(entry, deep) {
     const at = epoch;
+    const provider = Providers.providerFor(entry);
+    if (provider !== entry.provider) { entry.provider = provider; entry.updatedAt = Date.now(); }
     if (entry.provider === 'custom' && entry.testUrl && !(await P.allowHost(entry.testUrl).catch(() => false))) return say('Permission for that address was declined.');
     say(`Testing ${entry.label || entry.provider}…`);
     const result = await Providers.check(entry, P.http, deep);

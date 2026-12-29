@@ -190,3 +190,14 @@ test('self-update: unzips a release and refuses a wrong one', async () => {
   await assert.rejects(globalThis.SelfUpdate.unpack(bytes, { digest: 'sha256:00', version: '9.0.0', key: 'k' }), /checksum/);
   await assert.rejects(globalThis.SelfUpdate.unpack(bytes, { digest, version: '9.0.0', key: 'other' }), /not this extension/);
 });
+
+test('xKiro keys are not mistaken for OpenAI ones', async () => {
+  const { Tools, Providers } = globalThis;
+  assert.equal(Tools.detect('sk-xt-abc'), 'xkiro');
+  assert.equal(Providers.providerFor({ provider: 'openai', key: 'sk-xt-abc' }), 'xkiro');
+  assert.equal(Providers.providerFor({ provider: 'openai', key: 'sk-proj-abc' }), 'openai');
+  let url;
+  const out = await Providers.check({ provider: 'xkiro', key: 'sk-xt-abc' }, async (r) => { url = r.url; return { status: 200, headers: {}, body: JSON.stringify({ wallet: { available_usd: '0.000000' }, free_tokens: { remaining: 5 }, windows: [] }) }; });
+  assert.equal(url, 'https://api.xkiro.com/v1/usage');
+  assert.equal(out.status, 'active');
+});

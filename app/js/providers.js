@@ -74,6 +74,18 @@
         return { res: r, rows };
       }
     },
+    xkiro: {
+      name: 'xKiro', hosts: ['https://api.xkiro.com'], note: 'Balance, plan windows and free tokens are for the whole account, not just this key.',
+      async check(e, http) {
+        // /v1/models is public there, so only the usage call can tell whether a key works.
+        const r = await http({ url: 'https://api.xkiro.com/v1/usage', headers: bearer(e.key) });
+        const b = r.status === 200 ? json(r) : {};
+        const limit = b.key_spend_limit;
+        const windows = (b.windows || []).map((w) => [`Plan window (${w.kind})`, `${w.used_pct}% used` + (w.resets_at ? ', resets ' + new Date(w.resets_at).toLocaleString() : '')]);
+        const rows = [...facts([['Plan', b.plan_name || b.plan], ['Wallet available (USD)', b.wallet?.available_usd], ['Free tokens left today', b.free_tokens?.remaining], ['Free tokens used today', b.free_tokens?.used_today], ['Key spend limit (USD)', limit?.cap_usd], ['Key spent (USD)', limit?.spent_usd], ['Subscription', b.subscription?.status], ['Plan period ends', b.subscription?.current_period_end?.slice(0, 10)]]), ...windows];
+        return { res: limit?.exceeded ? { ...r, status: 402 } : r, rows };
+      }
+    },
     openrouter: {
       name: 'OpenRouter', hosts: ['https://openrouter.ai'], note: 'Reports credit limit and usage for this key.',
       async check(e, http) {
@@ -166,6 +178,8 @@
     }
   };
 
+  const providerFor = (e) => (/^sk-xt-/.test(e.key) && ['openai', 'custom'].includes(e.provider) ? 'xkiro' : e.provider);
+
   async function check(entry, http, deep) {
     const p = list[entry.provider] || list.custom;
     try {
@@ -178,5 +192,5 @@
     }
   }
 
-  g.Providers = { list, check, statusOf };
+  g.Providers = { list, check, statusOf, providerFor };
 })(globalThis);
