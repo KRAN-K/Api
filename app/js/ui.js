@@ -204,6 +204,20 @@
     session = password = data = null;
     say(''); lockScreen();
   }
+  // Lock only closes the vault. Log out also drops the Google sign-in and quick unlock on this device.
+  async function logout() {
+    if (!confirm('Log out? Google sign-in and fingerprint / face unlock are turned off on this device. Your saved keys stay here, locked with your password or PIN.')) return;
+    const account = data.google;
+    delete data.google;
+    try {
+      if (account) await Google.signOut(account);
+      P.bio.disable();
+      log('logged out');
+      await save(false);
+    } catch (e) { data.google = account; return say('Log out failed: ' + e.message); }
+    lock();
+    say('Logged out.');
+  }
   function bump() { clearTimeout(idleTimer); if (session) idleTimer = setTimeout(lock, LOCK_MS); }
   ['click', 'keydown', 'touchstart'].forEach((e) => document.addEventListener(e, bump, { passive: true }));
 
@@ -593,6 +607,7 @@
   $('#settingsBtn').onclick = settings;
   $('#logBtn').onclick = showLog;
   $('#lockBtn').onclick = lock;
+  $('#logoutBtn').onclick = logout;
 
   lockScreen(true);
   updateInfo().then(({ info }) => {
