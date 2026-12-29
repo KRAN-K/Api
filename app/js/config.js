@@ -3,5 +3,5 @@
 globalThis.GOOGLE = {
   desktopClientId: '',     // OAuth client of type "Desktop app"
   desktopClientSecret: '', // Google does not treat this as confidential for desktop apps
-  extensionClientId: ''    // OAuth client of type "Chrome Extension"
+  extensionClientId: '584414303453-m74rcj4oh9qm7cvm20q5r8ble9jo04o2.apps.googleusercontent.com' // OAuth client of type "Chrome Extension"
 };
