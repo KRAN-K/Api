@@ -20,8 +20,8 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 import android.view.View;
 import android.view.WindowInsets;
-import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -65,12 +65,13 @@ public class MainActivity extends Activity {
     private static final String BIO_KEY = "vault-unlock";
     private static final int GOOGLE_REQUEST = 41;
     private String pendingGoogle;
+    private static final int FILE_REQUEST = 42;
+    private ValueCallback<Uri[]> pendingFile;
     private WebView web;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
         web = new WebView(this);
         FrameLayout root = new FrameLayout(this);
         root.addView(web);
@@ -86,8 +87,22 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        web.setWebChromeClient(new WebChromeClient()); // enables confirm() dialogs
+        s.setAllowContentAccess(true); // needed to read a text file you pick
+        web.setWebChromeClient(new WebChromeClient() { // also enables confirm() dialogs
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (pendingFile != null) pendingFile.onReceiveValue(null);
+                pendingFile = callback;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    startActivityForResult(pick, FILE_REQUEST);
+                } catch (android.content.ActivityNotFoundException e) {
+                    pendingFile = null;
+                    return false;
+                }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -247,6 +262,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int resultCode, Intent data) {
         super.onActivityResult(code, resultCode, data);
+        if (code == FILE_REQUEST && pendingFile != null) {
+            pendingFile.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            pendingFile = null;
+            return;
+        }
         if (code != GOOGLE_REQUEST || pendingGoogle == null) return;
         String id = pendingGoogle;
         pendingGoogle = null;

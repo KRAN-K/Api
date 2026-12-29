@@ -34,9 +34,11 @@ Use the same Google account and the same password or PIN on every device. The ex
 
 ## Developer extras
 
-* Themes: Terminal, Dracula, Ocean and Light (**Settings → Theme**).
+* Themes: Crimson (default), Terminal, Dracula, Ocean and Light (**Settings → Theme**).
+* Upload a `.txt` or `.env` file and review the keys found before importing.
+* **Log in with Google** is on the first screen; tick the box once to skip typing.
 * The provider is picked automatically when you paste a key.
-* Import a `.env` file, or copy one key or all of them as `.env` lines. Copy the test request as `curl`.
+* Copy one key or all of them as `.env` lines. Copy the test request as `curl`.
 * Status counters that filter the list, expiry warnings and an activity log.
 * **Log in with Google** (off by default, **Settings → Google sync**). It saves your password or PIN in the app's hidden Drive folder, so your Google account alone can then open the vault.
 

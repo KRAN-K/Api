@@ -25,8 +25,8 @@
   const show = (...nodes) => view.replaceChildren(...nodes);
   const live = () => data.entries.filter((e) => !e.deleted);
   const mask = (k) => (k.length > 10 ? k.slice(0, 4) + '••••••••' + k.slice(-4) : '••••••••');
-  const THEMES = { terminal: 'Terminal (green)', dracula: 'Dracula (purple)', ocean: 'Ocean (blue)', light: 'Light' };
-  const setTheme = (t) => { document.documentElement.dataset.theme = THEMES[t] ? t : 'terminal'; };
+  const THEMES = { crimson: 'Crimson (dark red and black)', terminal: 'Terminal (green)', dracula: 'Dracula (purple)', ocean: 'Ocean (blue)', light: 'Light' };
+  const setTheme = (t) => { document.documentElement.dataset.theme = THEMES[t] ? t : 'crimson'; };
   P.store.get('theme').then(setTheme);
 
   // Activity log: kept inside the encrypted vault on this device. Never record key values.
@@ -70,18 +70,18 @@
           session = o.session; data = { ...o.value, google: r.account }; password = secret;
           log('logged in with Google');
           await save(false);
-          await P.store.set('usedGoogle', true);
           $('#nav').hidden = false; say(''); bump(); home(); doSync(true);
           return;
         }
         say(found ? 'Vault found. Enter the password or PIN you chose for it.' : `Signed in as ${r.account.email || 'your Google account'}. Now choose a password or PIN.`);
-        lockScreen(false, { account: r.account, blob: found });
+        lockScreen(false, { account: r.account, token: r.token, blob: found });
       } catch (e) { say(e.message); googleButton.disabled = false; }
     } }, 'Sign in with Google');
     const p2 = h('input', { type: 'password', autocomplete: 'off', required: !exists });
     const name = () => (type === 'pin' ? 'PIN' : 'password');
     const l1 = h('span', {}), l2 = h('span', {}), hint = h('p', { className: 'muted' });
     const useBio = h('input', { type: 'checkbox' });
+    const useGoogle = h('input', { type: 'checkbox' });
     const setType = (t) => {
       type = t;
       for (const i of [p1, p2]) i.inputMode = t === 'pin' ? 'numeric' : 'text';
@@ -96,10 +96,16 @@
 
     async function finish(secret) {
       password = secret;
-      if (data.google) await P.store.set('usedGoogle', true);
       say('');
       $('#nav').hidden = false;
       bump(); home();
+      if (google && useGoogle.checked) {
+        try {
+          await Sync.setUnlock(P.http, google.token, secret);
+          log('Log in with Google turned on'); await save(false);
+          say('Log in with Google is on.');
+        } catch (e) { say('Log in with Google was not turned on: ' + e.message); }
+      }
       if (useBio.checked) {
         try { await P.bio.enable(secret); say('Fingerprint / face unlock is on.'); }
         catch (e) { say('Fingerprint / face unlock was not turned on: ' + e.message); }
@@ -114,22 +120,26 @@
       log('unlocked');
       if (data.google?.refreshToken && !data.google.via) data.google.via = 'device';
       if (data.google && !data.google.via) delete data.google;
-      if (!local) { // first time on this device: keep a local copy
+      if (google) { // signed in with Google just before unlocking
         data.google = google.account;
         await save(false);
+      }
+      if (!local) {
         await P.store.set('secretType', /^\d+$/.test(secret) ? 'pin' : 'password');
       }
       await P.store.remove('fails');
       await finish(secret);
     }
-    const usedGoogle = !!(await P.store.get('usedGoogle'));
     const loginButton = h('button', { type: 'button', className: 'google', onclick: async () => {
       loginButton.disabled = true;
       try {
         say('Waiting for Google…');
         const r = await Google.signIn();
         const secret = await Sync.getUnlock(P.http, r.token);
-        if (!secret) throw new Error('Log in with Google is not turned on yet. Unlock once, then turn it on in Settings.');
+        if (!secret) {
+          say(`Signed in as ${r.account.email || 'your Google account'}. Enter your password or PIN this one time, and tick the Google box to skip it from now on.`);
+          return lockScreen(false, { account: r.account, token: r.token });
+        }
         await unlock(secret);
       } catch (e) { say(e.message === 'Wrong master password' ? 'That Google account’s saved password does not open this vault.' : e.message); loginButton.disabled = false; }
     } }, 'Log in with Google');
@@ -170,13 +180,14 @@
       button.disabled = false;
     } },
       h('h2', {}, exists ? 'Unlock your vault' : 'Protect your vault'),
-      local && usedGoogle ? loginButton : null,
+      local && !google ? loginButton : null,
       !local && !google ? [googleButton, h('p', { className: 'muted' }, 'Or continue below without Google.')] : null,
       exists ? null : h('div', { className: 'row' }, choice('password', 'Password'), choice('pin', 'PIN code')),
       exists ? null : hint,
       h('label', {}, l1, p1),
       exists ? null : h('label', {}, l2, p2),
       revealer(p1, p2),
+      google ? h('label', { className: 'check' }, useGoogle, 'Log in with Google from now on (saves this in your Google Drive, so your Google account alone can open your keys)') : null,
       bio === 'ready' && !(local && P.bio.enabled()) ? h('label', { className: 'check' }, useBio, 'Unlock with fingerprint or face next time') : null,
       h('div', { className: 'row' },
         h('button', { className: 'primary' }, exists ? 'Unlock' : 'Create vault'),
@@ -245,7 +256,7 @@
     const draw = () => {
       const q = search.value.toLowerCase();
       const items = live().filter(FILTERS[filterName]).filter((e) => [e.label, Providers.list[e.provider]?.name, e.notes].join(' ').toLowerCase().includes(q));
-      list.replaceChildren(...(items.length ? items.map(card) : [h('p', { className: 'muted' }, live().length ? '// no matches' : '// no keys yet. Choose “Add key” or import a .env file.')]));
+      list.replaceChildren(...(items.length ? items.map(card) : [h('p', { className: 'muted' }, live().length ? '// no matches' : '// no keys yet. Choose “Add key” or upload a .txt file.')]));
       stats.replaceChildren(...Object.entries(FILTERS).map(([name, match]) => h('button', { className: 'stat' + (name === filterName ? ' on' : ''), onclick: () => { filterName = name; draw(); } },
         h('b', {}, String(live().filter(match).length)), h('span', {}, name))));
     };
@@ -253,25 +264,45 @@
     draw();
     show(stats, h('div', { className: 'card' }, search,
       h('div', { className: 'row tools' },
-        h('button', { onclick: importEnv }, 'Import .env'),
+        h('button', { onclick: importText }, 'Upload .txt / .env'),
         h('button', { onclick: () => (live().length ? copyText(Tools.toEnv(live()), 'All keys as .env') : say('No keys to export.')) }, 'Copy all as .env'))), list);
   }
 
-  function importEnv() {
-    const text = h('textarea', { rows: 8, spellcheck: false, placeholder: 'OPENAI_API_KEY=sk-…\nGITHUB_TOKEN=ghp_…' });
+  function importText() {
+    const text = h('textarea', { rows: 8, spellcheck: false, placeholder: 'Paste text or a .env file here…' });
+    const file = h('input', { type: 'file', accept: '.txt,.env,.md,.csv,.log,text/*', onchange: async () => {
+      const f = file.files[0];
+      if (!f) return;
+      if (f.size > 1000000) return say('That file is too big (1 MB limit).');
+      text.value = await f.text();
+      preview();
+    } });
+    const found = h('div', {});
+    let picks = [];
+    const importButton = h('button', { className: 'primary', disabled: true }, 'Import');
+    function preview() {
+      const have = new Set(live().map((e) => e.key));
+      const items = Tools.fromText(text.value);
+      picks = items.filter((e) => !have.has(e.key)).map((e) => ({ e, box: h('input', { type: 'checkbox', checked: true }) }));
+      const skipped = items.length - picks.length;
+      found.replaceChildren(h('p', { className: 'muted' }, `${picks.length} new key(s) found` + (skipped ? `, ${skipped} already saved` : '')),
+        ...picks.map(({ e, box }) => h('label', { className: 'check' }, box, `${e.label || '(no name)'} · ${Providers.list[e.provider].name} · ${mask(e.key)}` + (e.expires ? ' · expires ' + e.expires : ''))));
+      importButton.disabled = !picks.length;
+    }
+    text.addEventListener('input', preview);
     show(h('form', { className: 'card', onsubmit: async (ev) => {
       ev.preventDefault();
-      const have = new Set(live().map((e) => e.key));
       const now = Date.now();
-      const added = Tools.fromEnv(text.value).filter((e) => !have.has(e.key) && have.add(e.key))
-        .map((e, i) => ({ ...e, id: crypto.randomUUID(), createdAt: now + i, updatedAt: now }));
-      if (!added.length) return say('No new keys found in that text.');
+      const added = picks.filter((p) => p.box.checked).map(({ e }, i) => ({ ...e, id: crypto.randomUUID(), createdAt: now + i, updatedAt: now }));
+      if (!added.length) return say('Nothing is ticked.');
       data.entries = Vault.merge(data.entries, added);
-      log(`imported ${added.length} keys from .env`);
+      log(`imported ${added.length} keys from text`);
       await save(); home(); say(`Imported ${added.length} key(s).`);
     } },
-      h('h2', {}, 'Import .env'), h('p', { className: 'muted' }, 'Paste the contents. Lines that are not keys are ignored.'), text,
-      h('div', { className: 'row tools' }, h('button', { className: 'primary' }, 'Import'), h('button', { type: 'button', onclick: home }, 'Cancel'))));
+      h('h2', {}, 'Import from text'),
+      h('p', { className: 'muted' }, 'Choose a .txt or .env file, or paste. Names, expiry dates (YYYY-MM-DD) and “note:” lines are picked up. Delete the file afterwards: it is not encrypted.'),
+      field('File', file), text, found,
+      h('div', { className: 'row tools' }, importButton, h('button', { type: 'button', onclick: home }, 'Cancel'))));
   }
 
   function showLog() {
@@ -359,7 +390,7 @@
     const clientId = h('input', { autocomplete: 'off' });
     const secret = h('input', { type: 'password', autocomplete: 'off' });
     const codeBox = h('div', {});
-    const connect = async (account) => { data.google = account; log('signed in to Google'); await save(false); await P.store.set('usedGoogle', true); settings(); doSync(false); };
+    const connect = async (account) => { data.google = account; log('signed in to Google'); await save(false); settings(); doSync(false); };
     const oneTap = h('button', { className: 'google', onclick: async () => {
       const at = epoch;
       oneTap.disabled = true;
@@ -391,7 +422,7 @@
       h('div', { className: 'card' }, h('h2', {}, 'Google sync'),
         g?.via
           ? [h('p', {}, 'Signed in as ' + (g.email || 'your Google account')), h('div', { className: 'row' }, h('button', { onclick: () => doSync(false) }, 'Sync now'),
-              h('button', { onclick: async () => { await Google.signOut(g); delete data.google; await P.store.remove('usedGoogle'); await save(false); settings(); } }, 'Sign out')),
+              h('button', { onclick: async () => { await Google.signOut(g); delete data.google; await save(false); settings(); } }, 'Sign out')),
               h('p', { className: 'muted' }, 'Log in with Google: open the vault with your Google account instead of typing. It saves your password or PIN in this app’s hidden Drive folder, so anyone who gets into your Google account can read your keys.'),
               h('div', { className: 'row' }, h('button', { onclick: () => googleLogin(true) }, 'Turn on'), h('button', { onclick: () => googleLogin(false) }, 'Turn off'))]
           : [oneTap, h('details', {}, h('summary', { className: 'muted' }, 'Sign in with a code instead'),
@@ -429,7 +460,7 @@
 
   function themeCard() {
     const select = h('select', { onchange: async () => { setTheme(select.value); await P.store.set('theme', select.value); } }, Object.entries(THEMES).map(([id, name]) => h('option', { value: id }, name)));
-    select.value = document.documentElement.dataset.theme || 'terminal';
+    select.value = document.documentElement.dataset.theme || 'crimson';
     return h('div', { className: 'card' }, h('h2', {}, 'Theme'), select);
   }
 

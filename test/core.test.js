@@ -111,3 +111,13 @@ test('Google unlock secret is stored, read and removed', async () => {
   await Sync.setUnlock(http, 't', null);
   assert.equal(await Sync.getUnlock(http, 't'), null);
 });
+
+test('reads keys out of a plain text file', () => {
+  const found = globalThis.Tools.fromText([
+    'My keys', '', 'OpenAI work: sk-proj-abcdefgh12345678', 'expires 2027-03-01', 'note: tier 2', '',
+    'Claude', 'sk-ant-api03-zzzzzzzzzzzz', '', 'ElevenLabs key: 0123456789abcdef0123', 'Website: https://example.com/path/to/page',
+    'GITHUB_TOKEN=ghp_abcdefgh12345678', 'a task-management-system-overview'
+  ].join('\r\n'));
+  assert.deepEqual(found.map((e) => e.provider), ['openai', 'anthropic', 'elevenlabs', 'github']);
+  assert.deepEqual([found[0].label, found[0].expires, found[0].notes, found[1].label], ['OpenAI work', '2027-03-01', 'tier 2', 'Claude']);
+});
