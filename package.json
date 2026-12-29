@@ -1,7 +1,7 @@
 {
   "name": "api-key-vault",
   "productName": "API Key Vault",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Encrypted API key storage with status and limit checks, Google sync and updates",
   "author": "KRAN-K",
   "main": "desktop/main.js",
@@ -23,6 +23,7 @@
       "package.json"
     ],
     "win": {
+      "icon": "build/icon.png",
       "target": [
         "nsis",
         "portable"

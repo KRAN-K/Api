@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
                 Uri u = request.getUrl();
                 if (!HOST.equals(u.getHost())) return null;
                 String path = u.getPath() == null ? "" : u.getPath().substring(1);
-                String type = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css" : "text/html";
+                String type = path.endsWith(".js") ? "application/javascript" : path.endsWith(".css") ? "text/css" : path.endsWith(".png") ? "image/png" : "text/html";
                 try {
                     return new WebResourceResponse(type, "utf-8", getAssets().open(path));
                 } catch (IOException e) {
