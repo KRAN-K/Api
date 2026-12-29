@@ -3,7 +3,8 @@
   const $ = (s) => document.querySelector(s);
   const view = $('#view');
   const VKEY = 'vault';
-  const LOCK_MS = 10 * 60 * 1000;
+  const auto = { minutes: 10, action: 'lock', onClose: false }; // chosen under Settings
+  let lastActive = 0;
   let session = null, password = null, data = null, idleTimer, syncTimer, epoch = 0, cancelLogin = false;
 
   // Elements are built with textContent only, so provider replies can never inject markup.
@@ -119,6 +120,12 @@
       if (at !== epoch || session) return;
       session = o.session; data = o.value;
       log('unlocked');
+      if (await P.store.get('dropGoogle')) { // the app was closed with "log out on close" on
+        if (data.google) await Google.signOut(data.google);
+        delete data.google;
+        await P.store.remove('dropGoogle');
+        await save(false);
+      }
       if (data.google?.refreshToken && !data.google.via) data.google.via = 'device';
       if (data.google && !data.google.via) delete data.google;
       if (google) { // signed in with Google just before unlocking
@@ -189,7 +196,7 @@
       exists ? null : h('label', {}, l2, p2),
       revealer(p1, p2),
       google ? h('label', { className: 'check' }, useGoogle, 'Log in with Google from now on (saves this in your Google Drive, so your Google account alone can open your keys)') : null,
-      bio === 'ready' && !(local && P.bio.enabled()) ? h('label', { className: 'check' }, useBio, 'Unlock with fingerprint or face next time') : null,
+      bio === 'ready' && !auto.onClose && !(local && P.bio.enabled()) ? h('label', { className: 'check' }, useBio, 'Unlock with fingerprint or face next time') : null,
       h('div', { className: 'row' },
         h('button', { className: 'primary' }, exists ? 'Unlock' : 'Create vault'),
         local && P.bio.enabled() ? h('button', { type: 'button', onclick: withBio }, 'Use fingerprint / face') : null));
@@ -205,8 +212,8 @@
     say(''); lockScreen();
   }
   // Lock only closes the vault. Log out also drops the Google sign-in and quick unlock on this device.
-  async function logout() {
-    if (!confirm('Log out? Google sign-in and fingerprint / face unlock are turned off on this device. Your saved keys stay here, locked with your password or PIN.')) return;
+  async function logout(timed) {
+    if (timed !== true && !confirm('Log out? Google sign-in and fingerprint / face unlock are turned off on this device. Your saved keys stay here, locked with your password or PIN.')) return;
     const account = data.google;
     delete data.google;
     try {
@@ -216,9 +223,19 @@
       await save(false);
     } catch (e) { data.google = account; return say('Log out failed: ' + e.message); }
     lock();
-    say('Logged out.');
+    say(timed === true ? 'Logged out after being idle.' : 'Logged out.');
   }
-  function bump() { clearTimeout(idleTimer); if (session) idleTimer = setTimeout(lock, LOCK_MS); }
+  const idle = () => (auto.action === 'logout' ? logout(true) : lock());
+  function bump() {
+    clearTimeout(idleTimer);
+    if (!session || !auto.minutes) return;
+    lastActive = Date.now();
+    idleTimer = setTimeout(idle, auto.minutes * 60000);
+  }
+  // Phones pause timers in the background, so check the clock when you come back.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && session && auto.minutes && Date.now() - lastActive >= auto.minutes * 60000) idle();
+  });
   ['click', 'keydown', 'touchstart'].forEach((e) => document.addEventListener(e, bump, { passive: true }));
 
   function card(e) {
@@ -531,6 +548,7 @@
               h('div', { className: 'row' }, h('button', { onclick: () => googleLogin(true) }, 'Turn on'), h('button', { onclick: () => googleLogin(false) }, 'Turn off'))]
           : [oneTap, h('details', {}, h('summary', { className: 'muted' }, 'Sign in with a code instead'),
               field('OAuth client ID (TVs and Limited Input type)', clientId), field('OAuth client secret', secret), revealer(secret), codeSignIn, codeBox)]),
+      logoutCard(),
       bioCard(),
       themeCard(),
       h('div', { className: 'card' }, h('h2', {}, 'Updates'), h('p', { className: 'muted' }, 'Installed version ' + APP_VERSION),
@@ -560,6 +578,20 @@
       await save(false);
       say('Log in with Google is ' + (on ? 'on.' : 'off.'));
     } catch (e) { say(e.message); }
+  }
+
+  function logoutCard() {
+    const store = () => { P.store.set('auto', auto); bump(); };
+    const pick = (options, value, set) => {
+      const el = h('select', { onchange: () => { set(el.value); store(); } }, options.map(([v, text]) => h('option', { value: v }, text)));
+      el.value = String(value);
+      return el;
+    };
+    return h('div', { className: 'card' }, h('h2', {}, 'Auto log out'),
+      field('When idle for', pick([['1', '1 minute'], ['5', '5 minutes'], ['10', '10 minutes'], ['30', '30 minutes'], ['60', '1 hour'], ['0', 'Never']], auto.minutes, (v) => { auto.minutes = Number(v); })),
+      field('Then', pick([['lock', 'Lock (stay signed in)'], ['logout', 'Log out']], auto.action, (v) => { auto.action = v; })),
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: auto.onClose, onchange: (ev) => { auto.onClose = ev.target.checked; store(); settings(); } }), 'Log out when I close the app'),
+      auto.onClose ? h('p', { className: 'muted' }, P.kind === 'extension' ? 'The extension window closes whenever you click away, so this logs you out each time.' : 'Fingerprint / face unlock will not stay on after you close the app.') : null);
   }
 
   function themeCard() {
@@ -609,7 +641,12 @@
   $('#lockBtn').onclick = lock;
   $('#logoutBtn').onclick = logout;
 
-  lockScreen(true);
+  P.store.get('auto').then(async (saved) => {
+    Object.assign(auto, saved);
+    // Done at start-up because an app cannot reliably run anything while it is being closed.
+    if (auto.onClose && (await P.store.get(VKEY))) { P.bio.disable(); await P.store.set('dropGoogle', true); }
+    lockScreen(true);
+  });
   updateInfo().then(({ info }) => {
     if (!info.available) return;
     const b = $('#banner');

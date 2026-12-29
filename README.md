@@ -40,6 +40,12 @@ Use the same Google account and the same password or PIN on every device. The ex
 * **Google Cloud**: enable **API Keys API** and **Cloud Resource Manager API** in the project that holds your OAuth clients, and add the `.../auth/cloud-platform.read-only` scope under **Data access**. Lists every API key with its restrictions.
 * **Other services**: give a name, the address that lists your keys as JSON, and a token.
 
+## Locking and logging out
+
+* **Lock** closes the vault and keeps you signed in.
+* **Log out** also turns off Google sign-in and fingerprint / face unlock on this device. Saved keys stay, encrypted.
+* **Settings → Auto log out**: idle time, whether idle locks or logs out, and log out when the app is closed.
+
 ## Developer extras
 
 * Themes: Crimson (default), Terminal, Dracula, Ocean and Light (**Settings → Theme**).
