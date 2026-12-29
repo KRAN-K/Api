@@ -23,7 +23,7 @@
   const revealer = (...inputs) => h('label', { className: 'check' },
     h('input', { type: 'checkbox', onchange: (ev) => inputs.forEach((i) => { i.type = ev.target.checked ? 'text' : 'password'; }) }), 'Show what I type');
   const say = (t) => { $('#status').textContent = t || ''; };
-  const show = (...nodes) => view.replaceChildren(...nodes);
+  const show = (...nodes) => view.replaceChildren(...nodes.filter(Boolean));
   const live = () => data.entries.filter((e) => !e.deleted && e.type !== 'connection');
   const saved = () => data.entries.filter((e) => !e.deleted && e.type === 'connection');
   const mask = (k) => (k.length > 10 ? k.slice(0, 4) + '••••••••' + k.slice(-4) : '••••••••');
