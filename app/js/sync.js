@@ -59,6 +59,40 @@
     return null;
   }
 
+  // "Log in with Google" (opt-in): the vault password kept in the app's hidden Drive folder.
+  const UNLOCK = 'unlock.json';
+  async function unlockFiles(http, token) {
+    const call = async (req) => {
+      const r = await http({ ...req, headers: { Authorization: 'Bearer ' + token, ...(req.headers || {}) } });
+      if (r.status >= 300) throw new Error('Google Drive: ' + (parse(r).error?.message || 'HTTP ' + r.status));
+      return r;
+    };
+    const q = encodeURIComponent(`name='${UNLOCK}'`);
+    const files = parse(await call({ url: `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)` })).files || [];
+    return { call, files };
+  }
+
+  async function getUnlock(http, token) {
+    const { call, files } = await unlockFiles(http, token);
+    for (const f of files) {
+      const r = await call({ url: `https://www.googleapis.com/drive/v3/files/${f.id}?alt=media` });
+      const secret = parse(r).secret;
+      if (secret) return secret;
+    }
+    return null;
+  }
+
+  async function setUnlock(http, token, secret) {
+    const { call, files } = await unlockFiles(http, token);
+    if (secret === null) {
+      for (const f of files) await call({ url: `https://www.googleapis.com/drive/v3/files/${f.id}`, method: 'DELETE' });
+      return;
+    }
+    let id = files[0]?.id;
+    if (!id) id = parse(await call({ url: 'https://www.googleapis.com/drive/v3/files', method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: UNLOCK, parents: ['appDataFolder'] }) })).id;
+    await call({ url: `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`, method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret }) });
+  }
+
   // Downloads every remote copy, merges with local, uploads the result. Returns merged entries.
   async function sync({ http, token, password, session, entries }) {
     const auth = { Authorization: 'Bearer ' + token };
@@ -86,5 +120,5 @@
     return merged;
   }
 
-  g.Sync = { startLogin, finishLogin, accessToken, peek, sync };
+  g.Sync = { startLogin, finishLogin, accessToken, peek, getUnlock, setUnlock, sync };
 })(globalThis);

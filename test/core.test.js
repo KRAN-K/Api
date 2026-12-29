@@ -80,3 +80,34 @@ test('app version matches package.json', () => {
   require('../app/js/version.js');
   assert.equal(globalThis.APP_VERSION, require('../package.json').version);
 });
+
+test('detects providers and round-trips .env', async () => {
+  require('../app/js/tools.js');
+  const { Tools } = globalThis;
+  assert.equal(Tools.detect('sk-ant-abc'), 'anthropic');
+  assert.equal(Tools.detect('sk-or-v1-abc'), 'openrouter');
+  const text = Tools.toEnv([{ provider: 'openai', key: 'sk-1' }, { provider: 'openai', key: 'sk-2' }, { provider: 'custom', label: 'my app', key: "a b'c" }]);
+  assert.match(text, /OPENAI_API_KEY_2=sk-2/);
+  assert.match(text, /MY_APP_API_KEY=/);
+  const back = Tools.fromEnv('export GROQ_API_KEY="gsk_x" # note\nPORT=3000\nOPENAI_API_KEY=sk-1');
+  assert.deepEqual(back.map((e) => [e.provider, e.key]), [['groq', 'gsk_x'], ['openai', 'sk-1']]);
+  assert.match(await Tools.curl({ provider: 'openai', key: 'sk-1' }), /^curl -i -H 'Authorization: Bearer sk-1'/);
+});
+
+test('Google unlock secret is stored, read and removed', async () => {
+  const files = {};
+  const http = async (req) => {
+    const u = decodeURIComponent(req.url);
+    const id = u.match(/files\/(\w+)/)?.[1];
+    if (req.method === 'DELETE') { delete files[id]; return reply(204); }
+    if (u.includes('/upload/')) { files[id] = req.body; return reply(200); }
+    if (u.includes('alt=media')) return { status: 200, headers: {}, body: files[id] };
+    if (req.method === 'POST') { files.u1 = ''; return reply(200, { id: 'u1' }); }
+    return reply(200, { files: Object.keys(files).map((k) => ({ id: k })) });
+  };
+  assert.equal(await Sync.getUnlock(http, 't'), null);
+  await Sync.setUnlock(http, 't', '482913');
+  assert.equal(await Sync.getUnlock(http, 't'), '482913');
+  await Sync.setUnlock(http, 't', null);
+  assert.equal(await Sync.getUnlock(http, 't'), null);
+});

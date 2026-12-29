@@ -32,6 +32,14 @@ Use the same Google account and the same password or PIN on every device. The ex
 
 **Without Google Play** (some Raspberry Pi Android builds): create a **TVs and Limited Input devices** client and use **Settings → Sign in with a code instead**.
 
+## Developer extras
+
+* Themes: Terminal, Dracula, Ocean and Light (**Settings → Theme**).
+* The provider is picked automatically when you paste a key.
+* Import a `.env` file, or copy one key or all of them as `.env` lines. Copy the test request as `curl`.
+* Status counters that filter the list, expiry warnings and an activity log.
+* **Log in with Google** (off by default, **Settings → Google sync**). It saves your password or PIN in the app's hidden Drive folder, so your Google account alone can then open the vault.
+
 ## What can be checked
 
 | Provider | Test | Limit details |
