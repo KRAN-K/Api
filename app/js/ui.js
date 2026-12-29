@@ -247,9 +247,20 @@
     const keyEl = h('div', { className: 'key' }, mask(e.key));
     const reveal = h('button', { onclick: () => { const hidden = reveal.textContent === 'Show'; keyEl.textContent = hidden ? e.key : mask(e.key); reveal.textContent = hidden ? 'Hide' : 'Show'; } }, 'Show');
     const state = c?.status || 'untested';
-    const page = Tools.pages[e.provider];
+    const page = Tools.renewUrl(e);
+    const due = expiry(e);
+    // Delete sits at the bottom of the card and asks a second time.
+    const danger = h('div', { className: 'danger-zone' });
+    const askDelete = () => danger.replaceChildren(h('button', { className: 'link danger', onclick: () => danger.replaceChildren(
+      h('p', {}, `Delete "${e.label || p.name}" on all synced devices? This cannot be undone.`),
+      h('div', { className: 'spread' },
+        h('button', { onclick: askDelete }, 'Cancel'),
+        h('button', { className: 'danger', onclick: () => {
+          data.entries = data.entries.map((x) => (x.id === e.id ? Vault.tombstone(x) : x)); log('deleted ' + (e.label || p.name)); save(); home();
+        } }, 'Yes, delete'))) }, 'Delete this key…'));
+    askDelete();
     return h('details', { className: 'card fold', open: opened.has(e.id), ontoggle: (ev) => { opened[ev.target.open ? 'add' : 'delete'](e.id); } },
-      h('summary', {}, h('span', { className: 'arrow', 'aria-hidden': 'true' }), h('h3', {}, e.label || p.name), h('span', { className: 'dot ' + state, title: state, 'aria-label': state })),
+      h('summary', {}, h('span', { className: 'arrow', 'aria-hidden': 'true' }), h('h3', {}, e.label || p.name), due ? h('span', { className: 'due' }, due === 'past' ? 'expired' : 'expires soon') : null, h('span', { className: 'dot ' + state, title: state, 'aria-label': state })),
       h('div', { className: 'spread' }, h('div', { className: 'muted' }, p.name), h('span', { className: 'pill ' + state }, state)),
       expiry(e) ? h('div', { className: 'muted' }, expiry(e) === 'past' ? 'This key has EXPIRED.' : 'This key expires SOON.') : null,
       keyEl,
@@ -260,11 +271,7 @@
         reveal,
         h('button', { onclick: () => test(e, false) }, 'Test'),
         h('button', { title: 'Sends one tiny request to read rate limits. May cost a fraction of a cent.', onclick: () => test(e, true) }, 'Deep check'),
-        h('button', { onclick: () => edit(e) }, 'Edit'),
-        h('button', { className: 'danger', onclick: () => {
-          if (!confirm(`Delete "${e.label || p.name}" on all synced devices?`)) return;
-          data.entries = data.entries.map((x) => (x.id === e.id ? Vault.tombstone(x) : x)); log('deleted ' + (e.label || p.name)); save(); home();
-        } }, 'Delete')),
+        h('button', { onclick: () => edit(e) }, 'Edit')),
       h('h4', {}, 'Details'),
       table(Tools.about(e)),
       h('h4', {}, 'Account and limits'),
@@ -272,7 +279,10 @@
       c?.rows?.length ? table(c.rows) : null,
       h('p', { className: 'muted' }, p.note),
       e.notes ? [h('h4', {}, 'Notes'), h('p', {}, e.notes)] : null,
-      page ? h('button', { onclick: () => P.openUrl(page) }, 'Open provider’s key page') : null);
+      h('h4', {}, 'Expiry'),
+      h('p', { className: 'muted' }, e.expires ? `Expires ${e.expires}. ` : 'No expiry date saved. ', 'A key cannot extend itself: renew it on the provider’s site, then paste the new one in with Edit.'),
+      page ? h('button', { onclick: () => P.openUrl(page) }, 'Renew on provider’s site') : null,
+      danger);
   }
 
   function expiry(e) {
@@ -361,6 +371,8 @@
     const cur = data.entries.find((x) => x.id === entry.id);
     if (!cur || cur.deleted || cur.key !== entry.key) return;
     cur.lastCheck = result;
+    const expires = Tools.expiryFrom(result); // fill in the date when the service reports one
+    if (expires && expires !== cur.expires) { cur.expires = expires; cur.updatedAt = Date.now(); }
     log(`test ${cur.label || cur.provider}: ${result.status}`);
     await save(); say(`${cur.label || cur.provider}: ${result.message}`);
     if (!view.querySelector('form')) home();

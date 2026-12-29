@@ -155,3 +155,11 @@ test('custom connection reads names and full values, not masked ones', async () 
   assert.deepEqual(out.found.map((e) => e.label), ['Svc: prod']);
   assert.deepEqual(out.seen, ['Svc → masked']);
 });
+
+test('expiry dates and renew links', () => {
+  const { Tools } = globalThis;
+  assert.equal(Tools.expiryFrom({ rows: [['github-authentication-token-expiration', '2027-01-28 07:00:00 UTC']] }), '2027-01-28');
+  assert.equal(Tools.expiryFrom({ rows: [['Plan', 'free']] }), null);
+  assert.match(Tools.renewUrl({ provider: 'github', key: 'github_pat_x' }), /personal-access-tokens$/);
+  assert.equal(Tools.renewUrl({ provider: 'custom', key: 'k' }), null);
+});

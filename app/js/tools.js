@@ -97,5 +97,14 @@
     ].filter(([, v]) => v);
   }
 
-  g.Tools = { about, pages: PAGES, detect, envName, toEnv, fromEnv, fromText, curl };
+  // Where a key's expiry is changed. GitHub keeps its two token types on different pages.
+  const renewUrl = (e) => (e.provider === 'github' && /^github_pat_/.test(e.key) ? 'https://github.com/settings/personal-access-tokens' : PAGES[e.provider] || null);
+
+  // The expiry date a service reported during a test, as YYYY-MM-DD.
+  function expiryFrom(check) {
+    const row = check?.rows?.find(([k]) => k === 'github-authentication-token-expiration' || k === 'Expires');
+    return row?.[1].match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null;
+  }
+
+  g.Tools = { about, renewUrl, expiryFrom, detect, envName, toEnv, fromEnv, fromText, curl };
 })(globalThis);
