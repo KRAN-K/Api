@@ -163,3 +163,19 @@ test('expiry dates and renew links', () => {
   assert.match(Tools.renewUrl({ provider: 'github', key: 'github_pat_x' }), /personal-access-tokens$/);
   assert.equal(Tools.renewUrl({ provider: 'custom', key: 'k' }), null);
 });
+
+test('self-update: unzips a release and refuses a wrong one', async () => {
+  require('../app/js/selfupdate.js');
+  const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zip-'));
+  fs.mkdirSync(path.join(dir, 'js'));
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ version: '9.0.0', key: 'k' }));
+  fs.writeFileSync(path.join(dir, 'js', 'a.js'), 'let a = 1;\n'.repeat(200));
+  execFileSync('zip', ['-qr', 'out.zip', 'manifest.json', 'js'], { cwd: dir });
+  const bytes = new Uint8Array(fs.readFileSync(path.join(dir, 'out.zip')));
+  const digest = 'sha256:' + require('crypto').createHash('sha256').update(bytes).digest('hex');
+  const files = await globalThis.SelfUpdate.unpack(bytes, { digest, version: '9.0.0', key: 'k' });
+  assert.equal(new TextDecoder().decode(files.get('js/a.js')), 'let a = 1;\n'.repeat(200));
+  await assert.rejects(globalThis.SelfUpdate.unpack(bytes, { digest: 'sha256:00', version: '9.0.0', key: 'k' }), /checksum/);
+  await assert.rejects(globalThis.SelfUpdate.unpack(bytes, { digest, version: '9.0.0', key: 'other' }), /not this extension/);
+});

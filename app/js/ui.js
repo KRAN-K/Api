@@ -695,8 +695,27 @@
       } catch (e) { return say('Could not check: ' + e.message); }
     }
     say(update.info.message);
+    if (canSelfUpdate(update.info)) return updateScreen();
     if (confirm(update.info.message + ' Get it now?')) await getUpdate(update);
   }
+  // The extension installs its own update. Chrome wants a fresh click before it grants the folder.
+  const canSelfUpdate = (info) => P.kind === 'extension' && !!info.asset && SelfUpdate.supported();
+  function selfUpdateCard(info) {
+    const status = h('p', { className: 'muted' });
+    const button = h('button', { className: 'primary wide', onclick: async () => {
+      button.disabled = true;
+      try { await SelfUpdate.run(info.asset, info.version, (m) => { status.textContent = m; }); } catch (e) {
+        button.disabled = false;
+        status.textContent = e.name === 'AbortError' ? 'No folder chosen.' : 'Update failed: ' + e.message;
+      }
+    } }, 'Update now to v' + info.version);
+    return h('div', {}, h('p', { className: 'muted' }, 'The first time, pick the folder Chrome loaded this extension from (chrome://extensions → Details → Loaded from). After that, one click updates it.'), button, status);
+  }
+  function updateScreen() {
+    show(h('div', { className: 'card' }, h('button', { onclick: () => (data ? home() : lockScreen()) }, '← Back')),
+      h('div', { className: 'card' }, h('h2', {}, 'Update'), h('p', {}, update.info.message), selfUpdateCard(update.info)));
+  }
+
   // Look at start-up, then every hour, and when you come back to the app after an hour.
   const HOUR = 3600000;
   const quietCheck = () => lookForUpdate().catch(() => {}); // offline is not worth a message
@@ -712,6 +731,7 @@
       const found = await lookForUpdate();
       const { portable, info } = found;
       if (!info.available) return out.replaceChildren(h('p', {}, info.message));
+      if (canSelfUpdate(info)) return out.replaceChildren(h('p', {}, info.message), selfUpdateCard(info));
       const auto = P.kind === 'windows' && !portable;
       out.replaceChildren(...[h('p', {}, info.message), info.notes ? h('p', { className: 'muted' }, info.notes.slice(0, 600)) : null,
         h('button', { className: 'primary', onclick: () => getUpdate(found) }, auto ? 'Update and restart' : 'Download update'),

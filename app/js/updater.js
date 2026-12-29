@@ -17,7 +17,7 @@
     const version = rel.tag_name.replace(/^v/i, '');
     if (!newer(version, current)) return { available: false, message: `You have the latest version (${current}).` };
     const asset = (rel.assets || []).find((a) => pattern[kind]?.test(a.name));
-    return { available: true, version, notes: rel.body || '', url: asset ? asset.browser_download_url : rel.html_url, message: `Version ${version} is available (you have ${current}).` };
+    return { available: true, version, notes: rel.body || '', url: asset ? asset.browser_download_url : rel.html_url, asset: asset ? { url: asset.browser_download_url, digest: asset.digest } : null, message: `Version ${version} is available (you have ${current}).` };
   }
 
   g.Updater = { check, newer };
