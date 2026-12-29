@@ -51,6 +51,7 @@ Use the same Google account and the same password or PIN on every device. The ex
 * Themes: Crimson (default), Terminal, Dracula, Ocean and Light (**Settings → Theme**).
 * The version number at the top checks for updates when tapped. The app also checks at start-up, hourly while open, and when you return to it.
 * The Chrome extension updates itself: tap the version number, then **Update now**. The first time it asks for the folder Chrome loaded it from.
+* The home page shows which Google account is logged in, through what, and how the vault was opened.
 * Every card has its own **Test** button, even when closed.
 * Delete is at the bottom of an open card and asks a second time. **Renew on provider’s site** opens the right page; expiry dates GitHub and OpenRouter report are filled in by **Test**.
 * Key cards start folded to just the name; tap the arrow for details, account facts and limits.

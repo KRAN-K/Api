@@ -71,6 +71,7 @@
           const o = await Vault.open(secret, found);
           session = o.session; data = { ...o.value, google: r.account }; password = secret;
           log('logged in with Google');
+          signedIn('your Google account');
           await save(false);
           $('#nav').hidden = false; say(''); bump(); home(); doSync(true);
           return;
@@ -114,12 +115,13 @@
       }
       if (data?.google) doSync(true);
     }
-    async function unlock(secret) {
+    async function unlock(secret, how = 'your ' + name()) {
       const at = epoch;
       const o = await Vault.open(secret, blob);
       if (at !== epoch || session) return;
       session = o.session; data = o.value;
       log('unlocked');
+      signedIn(how);
       if (await P.store.get('dropGoogle')) { // the app was closed with "log out on close" on
         if (data.google) await Google.signOut(data.google);
         delete data.google;
@@ -148,11 +150,11 @@
           say(`Signed in as ${r.account.email || 'your Google account'}. Enter your password or PIN this one time, and tick the Google box to skip it from now on.`);
           return lockScreen(false, { account: r.account, token: r.token });
         }
-        await unlock(secret);
+        await unlock(secret, 'your Google account');
       } catch (e) { say(e.message === 'Wrong master password' ? 'That Google account’s saved password does not open this vault.' : e.message); loginButton.disabled = false; }
     } }, 'Log in with Google');
     async function withBio() {
-      try { await unlock(await P.bio.unlock()); }
+      try { await unlock(await P.bio.unlock(), 'fingerprint / face'); }
       catch (e) { say(e.message === 'cancelled' ? '' : e.message); }
     }
 
@@ -182,6 +184,7 @@
           session = await Vault.createSession(p1.value); data = { entries: [], google: google?.account };
           await save(false);
           await P.store.set('secretType', type);
+          signedIn('your new ' + name());
           await finish(p1.value);
         }
       } catch (e) { say(e.message); }
@@ -307,6 +310,19 @@
   let filterName = 'all';
 
   let query = '';
+  let opened_ = null; // how and when this session was unlocked
+  const signedIn = (how) => { opened_ = { how, at: new Date() }; };
+  // Top of the home page: who is signed in, through what, and why the vault is open.
+  function whoCard() {
+    const g = data.google;
+    const system = { android: 'Android app', extension: 'Chrome extension', windows: 'Windows app', web: 'web page' }[P.kind] || P.kind;
+    const through = { android: 'Google Play services on this Android device', extension: 'Chrome’s Google sign-in', desktop: 'your web browser', device: 'a Google device code' }[g?.via];
+    const stays = auto.minutes ? `It ${auto.action === 'logout' ? 'logs out' : 'locks'} after ${auto.minutes} minute${auto.minutes === 1 ? '' : 's'} without use` : 'It stays open until you press Lock or Log out';
+    return h('div', { className: 'card who' },
+      h('p', {}, h('b', {}, g ? 'Logged in as ' + (g.email || 'your Google account') : 'Not logged in to Google')),
+      h('p', { className: 'muted' }, g ? `Google account, through ${through || 'Google'}. Used to sync your keys with your Google Drive.` : 'Your keys are only on this device. Sign in under Sync to share them.'),
+      h('p', { className: 'muted' }, `${system} · opened ${opened_ ? `with ${opened_.how} at ${opened_.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'earlier'}. ${stays}${auto.onClose ? ', and logs out when closed' : ''}.`));
+  }
   function home() {
     const search = h('input', { type: 'search', placeholder: 'grep name, provider or note…', value: query });
     const list = h('div', {});
@@ -321,7 +337,7 @@
     };
     search.addEventListener('input', draw);
     draw();
-    show(stats, h('div', { className: 'card' }, search, h('button', { className: 'primary wide', onclick: testAll }, 'Test all keys')), list);
+    show(whoCard(), stats, h('div', { className: 'card' }, search, h('button', { className: 'primary wide', onclick: testAll }, 'Test all keys')), list);
   }
 
   function importText() {
