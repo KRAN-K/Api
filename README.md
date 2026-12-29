@@ -17,7 +17,7 @@ After this, signing in is one button and Google's own pop-up.
 
 1. Open <https://console.cloud.google.com> and create a project.
 2. **APIs & Services → Library**: enable **Google Drive API**.
-3. **Google Auth Platform**: choose **External**, fill in the app name and your email, add the scopes `.../auth/drive.appdata` and `.../auth/userinfo.email` under **Data access**, then press **Publish app** under **Audience**.
+3. **Google Auth Platform**: choose **External**, fill in the app name and your email, add the scopes `.../auth/drive.appdata` and `.../auth/userinfo.email` under **Data access**, then under **Audience** add yourself as a **Test user** (or publish the app, which needs a homepage and privacy policy).
 4. **Clients → Create client**, three times:
 
 | Client type | What to enter | Where the result goes |
@@ -31,6 +31,14 @@ After this, signing in is one button and Google's own pop-up.
 Use the same Google account and the same password or PIN on every device. The extension signs in with the account Chrome is signed in to.
 
 **Without Google Play** (some Raspberry Pi Android builds): create a **TVs and Limited Input devices** client and use **Settings → Sign in with a code instead**.
+
+## Connections
+
+**Connections** reads keys from other services and lets you pick which to import.
+
+* **GitHub**: a fine-grained token with read-only Contents, Secrets and Secret scanning alerts. Finds keys GitHub flagged as exposed and keys written in config files. Actions secrets show as names only; GitHub never returns their values.
+* **Google Cloud**: enable **API Keys API** and **Cloud Resource Manager API** in the project that holds your OAuth clients, and add the `.../auth/cloud-platform.read-only` scope under **Data access**. Lists every API key with its restrictions.
+* **Other services**: give a name, the address that lists your keys as JSON, and a token.
 
 ## Developer extras
 

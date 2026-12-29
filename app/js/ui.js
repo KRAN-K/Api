@@ -1,5 +1,5 @@
 (() => {
-  const { Platform: P, Vault, Providers, Sync, Updater, Google, Tools } = globalThis;
+  const { Platform: P, Vault, Providers, Sync, Updater, Google, Tools, Connections } = globalThis;
   const $ = (s) => document.querySelector(s);
   const view = $('#view');
   const VKEY = 'vault';
@@ -23,7 +23,8 @@
     h('input', { type: 'checkbox', onchange: (ev) => inputs.forEach((i) => { i.type = ev.target.checked ? 'text' : 'password'; }) }), 'Show what I type');
   const say = (t) => { $('#status').textContent = t || ''; };
   const show = (...nodes) => view.replaceChildren(...nodes);
-  const live = () => data.entries.filter((e) => !e.deleted);
+  const live = () => data.entries.filter((e) => !e.deleted && e.type !== 'connection');
+  const saved = () => data.entries.filter((e) => !e.deleted && e.type === 'connection');
   const mask = (k) => (k.length > 10 ? k.slice(0, 4) + '••••••••' + k.slice(-4) : '••••••••');
   const THEMES = { crimson: 'Crimson (dark red and black)', terminal: 'Terminal (green)', dracula: 'Dracula (purple)', ocean: 'Ocean (blue)', light: 'Light' };
   const setTheme = (t) => { document.documentElement.dataset.theme = THEMES[t] ? t : 'crimson'; };
@@ -363,6 +364,95 @@
       h('div', { className: 'row' }, h('button', { className: 'primary' }, 'Save'), h('button', { type: 'button', onclick: () => home() }, 'Cancel'))));
   }
 
+  // Connections are saved with the keys (encrypted and synced) but are not listed as keys.
+  let reading = false;
+  async function readFrom(name, run) {
+    if (reading) return say('Still reading. Wait for it to finish.');
+    reading = true;
+    const at = epoch;
+    try {
+      say(`Connecting to ${name}…`);
+      const out = await run((t) => { if (at === epoch) say(t); });
+      if (at !== epoch) return;
+      say('');
+      showFound(name, out);
+    } catch (e) { if (at === epoch) say(e.message); }
+    finally { reading = false; }
+  }
+
+  function showFound(name, out) {
+    const have = new Set(live().map((e) => e.key));
+    const picks = out.found.filter((e) => !have.has(e.key)).map((e) => ({ e, box: h('input', { type: 'checkbox', checked: true }) }));
+    const skipped = out.found.length - picks.length;
+    log(`read ${name}: ${out.found.length} keys`);
+    show(h('form', { className: 'card', onsubmit: async (ev) => {
+      ev.preventDefault();
+      const now = Date.now();
+      const added = picks.filter((p) => p.box.checked).map(({ e }, i) => ({ ...e, id: crypto.randomUUID(), createdAt: now + i, updatedAt: now }));
+      if (!added.length) return say('Nothing is ticked.');
+      data.entries = Vault.merge(data.entries, added);
+      log(`imported ${added.length} keys from ${name}`);
+      await save(); home(); say(`Imported ${added.length} key(s).`);
+    } },
+      h('h2', {}, 'Found in ' + name),
+      h('p', { className: 'muted' }, `${picks.length} new key(s)` + (skipped ? `, ${skipped} already saved` : '')),
+      picks.map(({ e, box }) => h('label', { className: 'check' }, box, h('span', {}, `${e.label} · ${mask(e.key)}`, h('div', { className: 'muted' }, e.notes || '')))),
+      out.seen.length ? h('details', {}, h('summary', { className: 'muted' }, `${out.seen.length} name(s) with no readable value`), h('pre', { className: 'log' }, out.seen.join('\n'))) : null,
+      out.problems.map((t) => h('p', { className: 'muted' }, t)),
+      h('div', { className: 'row tools' }, h('button', { className: 'primary', disabled: !picks.length }, 'Import'), h('button', { type: 'button', onclick: connectionsScreen }, 'Back'))));
+  }
+
+  const runConnection = (c) => readFrom(c.label, async (progress) => {
+    if (c.kind === 'github') return Connections.github(c.key, P.http, progress);
+    if (!(await P.allowHost(c.url))) throw new Error('Permission for that address was declined.');
+    return Connections.custom(c, P.http);
+  });
+
+  async function addConnection(c) {
+    const now = Date.now();
+    data.entries = Vault.merge(data.entries, [{ ...c, type: 'connection', provider: 'custom', id: crypto.randomUUID(), createdAt: now, updatedAt: now }]);
+    log('added connection ' + c.label);
+    await save(); connectionsScreen(); say(c.label + ' saved.');
+  }
+
+  function connectionsScreen() {
+    const ghToken = h('input', { type: 'password', autocomplete: 'off', spellcheck: false, required: true });
+    const name = h('input', { required: true, maxLength: 40, placeholder: 'My service' });
+    const url = h('input', { type: 'url', required: true, placeholder: 'https://api.example.com/v1/keys' });
+    const header = h('input', { value: 'Authorization' });
+    const prefix = h('input', { value: 'Bearer ' });
+    const token = h('input', { type: 'password', autocomplete: 'off', spellcheck: false, required: true });
+    const list = saved();
+    show(
+      h('div', { className: 'card' }, h('button', { onclick: home }, '← Back to keys')),
+      list.length ? h('div', { className: 'card' }, h('h2', {}, 'Your connections'), list.map((c) => h('div', { className: 'spread' }, h('b', {}, c.label),
+        h('div', { className: 'row' },
+          h('button', { onclick: () => runConnection(c) }, 'Get keys'),
+          h('button', { className: 'danger', onclick: async () => {
+            if (!confirm(`Remove "${c.label}" on all synced devices?`)) return;
+            data.entries = data.entries.map((x) => (x.id === c.id ? Vault.tombstone(x) : x)); await save(); connectionsScreen();
+          } }, 'Remove'))))) : null,
+      h('div', { className: 'card' }, h('h2', {}, 'Google Cloud API keys'),
+        h('p', { className: 'muted' }, 'Lists the API keys in all your Google Cloud projects, with their restrictions. Read-only. In the project you made for this app, first enable “API Keys API” and “Cloud Resource Manager API”.'),
+        h('div', { className: 'row' },
+          h('button', { className: 'google', onclick: () => readFrom('Google Cloud', async (progress) => Connections.googleCloud(await Google.cloudToken(), P.http, progress)) }, 'Show my Google keys'),
+          h('button', { onclick: () => P.openUrl('https://console.cloud.google.com/apis/library/apikeys.googleapis.com') }, 'Enable API Keys API'),
+          h('button', { onclick: () => P.openUrl('https://console.cloud.google.com/apis/library/cloudresourcemanager.googleapis.com') }, 'Enable Resource Manager'))),
+      h('form', { className: 'card', onsubmit: async (ev) => { ev.preventDefault(); await addConnection({ kind: 'github', label: 'GitHub', key: ghToken.value.trim() }); } },
+        h('h2', {}, 'Connect GitHub'),
+        h('p', { className: 'muted' }, 'Make a fine-grained token with read-only access to Contents, Secrets and Secret scanning alerts. GitHub shows Actions secret names only, never their values.'),
+        h('button', { type: 'button', onclick: () => P.openUrl('https://github.com/settings/personal-access-tokens/new') }, 'Make a token on GitHub'),
+        field('GitHub token', ghToken), revealer(ghToken), h('button', { className: 'primary' }, 'Save')),
+      h('form', { className: 'card', onsubmit: async (ev) => {
+        ev.preventDefault();
+        if (!/^https:\/\//i.test(url.value)) return say('The address must start with https://');
+        await addConnection({ kind: 'custom', label: name.value.trim(), url: url.value.trim(), header: header.value.trim(), prefix: prefix.value, key: token.value.trim() });
+      } },
+        h('h2', {}, 'Add another service'),
+        h('p', { className: 'muted' }, 'For any service with a web address that lists your keys as JSON. Check its API documentation for the address. Your token is sent only there.'),
+        field('Name', name), field('“List keys” address', url), field('Header name', header), field('Text before the token', prefix), field('Token', token), revealer(token), h('button', { className: 'primary' }, 'Save')));
+  }
+
   let syncing = false;
   async function doSync(quiet) {
     if (!data?.google?.via) { if (!quiet && data) { settings(); say('Sign in with Google first.'); } return; }
@@ -498,6 +588,7 @@
 
   $('#addBtn').onclick = () => edit();
   $('#testAllBtn').onclick = testAll;
+  $('#connectBtn').onclick = connectionsScreen;
   $('#syncBtn').onclick = () => doSync(false);
   $('#settingsBtn').onclick = settings;
   $('#logBtn').onclick = showLog;

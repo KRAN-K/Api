@@ -234,10 +234,14 @@ public class MainActivity extends Activity {
 
     // Google's own account pop-up, through Google Play services.
     private void authorize(String id, boolean interactive) {
+        authorize(id, interactive,
+                new Scope("https://www.googleapis.com/auth/drive.appdata"),
+                new Scope("https://www.googleapis.com/auth/userinfo.email"));
+    }
+
+    private void authorize(String id, boolean interactive, Scope... scopes) {
         AuthorizationRequest request = AuthorizationRequest.builder()
-                .setRequestedScopes(Arrays.asList(
-                        new Scope("https://www.googleapis.com/auth/drive.appdata"),
-                        new Scope("https://www.googleapis.com/auth/userinfo.email")))
+                .setRequestedScopes(Arrays.asList(scopes))
                 .build();
         Identity.getAuthorizationClient(this).authorize(request)
                 .addOnSuccessListener(result -> {
@@ -286,13 +290,18 @@ public class MainActivity extends Activity {
         int code = e instanceof ApiException ? ((ApiException) e).getStatusCode() : 0;
         if (code == 10) return "Google sign-in is not set up for this app yet. See the README.";
         if (code == 16 || code == 12501) return "Google sign-in was cancelled";
-        return "Google sign-in is not available on this device (code " + code + ")";
+        return "Google sign-in failed (code " + code + "). Check the Google setup in the README, or try again in a few minutes.";
     }
 
     private class Bridge {
         @JavascriptInterface
         public void googleToken(String id, boolean interactive) {
             runOnUiThread(() -> authorize(id, interactive));
+        }
+
+        @JavascriptInterface
+        public void googleCloudToken(String id) {
+            runOnUiThread(() -> authorize(id, true, new Scope("https://www.googleapis.com/auth/cloud-platform.read-only")));
         }
 
         @JavascriptInterface

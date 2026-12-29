@@ -31,7 +31,10 @@
     disable: () => droid && droid.bioDisable()
   };
 
-  const google = { token: async (interactive) => (await ask((id) => droid.googleToken(id, interactive))).token };
+  const google = {
+    token: async (interactive) => (await ask((id) => droid.googleToken(id, interactive))).token,
+    cloudToken: async () => (await ask((id) => droid.googleCloudToken(id))).token
+  };
 
   async function http(req) {
     if (!/^https:\/\//i.test(req.url)) throw new Error('Only https:// addresses are allowed');

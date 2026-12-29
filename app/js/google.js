@@ -11,8 +11,8 @@
     } catch { return ''; } // only used for display
   }
 
-  async function extensionToken(interactive) {
-    const r = await g.chrome.identity.getAuthToken({ interactive });
+  async function extensionToken(interactive, scopes) {
+    const r = await g.chrome.identity.getAuthToken(scopes ? { interactive, scopes } : { interactive });
     if (!r?.token) throw new Error('Google sign-in was cancelled');
     return r.token;
   }
@@ -37,6 +37,19 @@
     throw new Error(notSetUp);
   }
 
+  // Extra read-only access to Google Cloud, asked for only when you press the button.
+  const CLOUD = 'https://www.googleapis.com/auth/cloud-platform.read-only';
+  async function cloudToken() {
+    if (P.kind === 'android') return P.google.cloudToken();
+    if (P.kind === 'extension' && cfg().extensionClientId) return extensionToken(true, [CLOUD]);
+    if (P.kind === 'windows' && cfg().desktopClientId) {
+      const { desktopClientId: clientId, desktopClientSecret: clientSecret } = cfg();
+      const r = await g.desktop.googleSignIn(clientId, clientSecret, CLOUD);
+      return Sync.accessToken(P.http, { clientId, clientSecret, refreshToken: r.refreshToken });
+    }
+    throw new Error(notSetUp);
+  }
+
   // A fresh access token for a saved account, without showing anything.
   async function token(account) {
     if (account.via === 'android') return P.google.token(false);
@@ -50,5 +63,5 @@
     } catch { /* signing out locally is enough */ }
   }
 
-  g.Google = { signIn, token, signOut };
+  g.Google = { signIn, token, cloudToken, signOut };
 })(globalThis);

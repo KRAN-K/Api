@@ -19,7 +19,9 @@ handle('http', async (req) => {
 handle('open', (url) => { if (isHttps(url)) shell.openExternal(url); });
 // Google's flow for desktop apps: system browser, reply on a local port, protected with PKCE.
 let pendingSignIn;
-handle('google-sign-in', (clientId, clientSecret) => {
+handle('google-sign-in', (clientId, clientSecret, extra) => {
+  // Only the one extra read-only scope is ever accepted from the page.
+  const cloud = extra === 'https://www.googleapis.com/auth/cloud-platform.read-only' ? ' ' + extra : '';
   pendingSignIn?.(new Error('Sign-in restarted'));
   return new Promise((resolve, reject) => {
     const verifier = crypto.randomBytes(48).toString('base64url');
@@ -35,7 +37,7 @@ handle('google-sign-in', (clientId, clientSecret) => {
           body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code: q.get('code'), code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirect }).toString() });
         const b = await r.json();
         if (!r.ok || !b.refresh_token) throw new Error(b.error_description || 'Google sign-in failed');
-        if (b.scope && !b.scope.includes('drive.appdata')) throw new Error('Drive access was not ticked. Sign in again and allow it.');
+        if (b.scope && !b.scope.includes(cloud ? 'cloud-platform' : 'drive.appdata')) throw new Error('Access was not ticked. Sign in again and allow it.');
         const claims = b.id_token ? JSON.parse(Buffer.from(b.id_token.split('.')[1], 'base64url')) : {};
         done(null, { refreshToken: b.refresh_token, email: claims.email || '' });
       } catch (e) { done(e); }
@@ -50,7 +52,7 @@ handle('google-sign-in', (clientId, clientSecret) => {
       redirect = `http://127.0.0.1:${server.address().port}`;
       timer = setTimeout(() => done(new Error('Sign-in timed out')), 180000);
       shell.openExternal('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'code',
-        scope: 'openid email https://www.googleapis.com/auth/drive.appdata', state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account consent' }));
+        scope: 'openid email https://www.googleapis.com/auth/drive.appdata' + cloud, state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account consent' }));
     });
   });
 });

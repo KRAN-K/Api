@@ -121,3 +121,37 @@ test('reads keys out of a plain text file', () => {
   assert.deepEqual(found.map((e) => e.provider), ['openai', 'anthropic', 'elevenlabs', 'github']);
   assert.deepEqual([found[0].label, found[0].expires, found[0].notes, found[1].label], ['OpenAI work', '2027-03-01', 'tier 2', 'Claude']);
 });
+
+test('GitHub connection finds exposed keys, file keys and secret names', async () => {
+  require('../app/js/connections.js');
+  const http = async ({ url }) => {
+    assert.equal(new URL(url).host, 'api.github.com');
+    if (url.includes('/user/repos')) return reply(200, [{ full_name: 'me/app', name: 'app', default_branch: 'main' }]);
+    if (url.includes('secret-scanning')) return reply(200, [{ number: 1, secret: 'sk-ant-exposed000000', secret_type: 'x' }]);
+    if (url.includes('actions/secrets')) return reply(200, { secrets: [{ name: 'DEPLOY_KEY' }] });
+    if (url.includes('git/trees')) return reply(200, { tree: [{ type: 'blob', path: '.env', size: 50, sha: 'a' }, { type: 'blob', path: 'src/main.c', size: 5, sha: 'b' }] });
+    assert.ok(url.endsWith('/blobs/a'), url);
+    return reply(200, { content: btoa('GROQ_API_KEY=gsk_fromfile0000\nPASSWORD_SECRET=notaproviderkey') });
+  };
+  const out = await globalThis.Connections.github('t', http);
+  assert.deepEqual(out.found.map((e) => e.key), ['sk-ant-exposed000000', 'gsk_fromfile0000']);
+  assert.deepEqual(out.seen, ['me/app → DEPLOY_KEY']);
+});
+
+test('Google Cloud connection reads key values and restrictions', async () => {
+  const http = async ({ url }) => {
+    if (url.includes('cloudresourcemanager')) return reply(200, { projects: [{ projectId: 'p1', name: 'One', lifecycleState: 'ACTIVE' }] });
+    if (url.endsWith('/keyString')) return reply(200, { keyString: url.includes('k1') ? 'AIzaGemini0000000' : 'AIzaMaps000000000' });
+    return reply(200, { keys: [{ name: 'projects/1/locations/global/keys/k1', displayName: 'ai' }, { name: 'projects/1/locations/global/keys/k2', displayName: 'maps', restrictions: { apiTargets: [{ service: 'maps.googleapis.com' }] } }] });
+  };
+  const out = await globalThis.Connections.googleCloud('t', http);
+  assert.deepEqual(out.found.map((e) => [e.label, e.provider]), [['One: ai', 'gemini'], ['One: maps', 'custom']]);
+  await assert.rejects(globalThis.Connections.googleCloud('t', async () => reply(403, { error: { message: 'API Keys API has not been used' } })), /has not been used/);
+});
+
+test('custom connection reads names and full values, not masked ones', async () => {
+  const http = async () => reply(200, { data: [{ name: 'prod', key: 'abcdef0123456789' }, { name: 'masked', key: 'sk-...abcd1234' }] });
+  const out = await globalThis.Connections.custom({ label: 'Svc', url: 'https://x.test/keys', key: 't' }, http);
+  assert.deepEqual(out.found.map((e) => e.label), ['Svc: prod']);
+  assert.deepEqual(out.seen, ['Svc → masked']);
+});
