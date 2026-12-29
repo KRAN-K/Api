@@ -13,15 +13,24 @@ The Windows files are not code-signed, so SmartScreen may warn: **More info → 
 
 ## Google sync setup (once)
 
+After this, signing in is one button and Google's own pop-up.
+
 1. Open <https://console.cloud.google.com> and create a project.
 2. **APIs & Services → Library**: enable **Google Drive API**.
-3. **Google Auth Platform** (consent screen): choose **External**, fill in the app name and your email.
-4. Under **Data access**, add the scope `.../auth/drive.appdata`.
-5. Under **Audience**, press **Publish app**. If it stays in *Testing*, Google signs you out every 7 days.
-6. **Clients → Create client**, type **TVs and Limited Input devices**. Copy the client ID and secret.
-7. On each device: **Settings → Google sync**, paste both, press **Sign in with Google**, and enter the code on Google's page.
+3. **Google Auth Platform**: choose **External**, fill in the app name and your email, add the scopes `.../auth/drive.appdata` and `.../auth/userinfo.email` under **Data access**, then press **Publish app** under **Audience**.
+4. **Clients → Create client**, three times:
 
-Use the same client, Google account and master password on every device.
+| Client type | What to enter | Where the result goes |
+|---|---|---|
+| Android | Package `com.krank.apikeyvault`, SHA-1 `A9:1A:C9:C4:2D:BE:E9:8D:EC:11:FC:A0:7A:27:DB:61:7F:11:42:AD` | nowhere, Google matches the app |
+| Desktop app | a name | ID and secret into `app/js/config.js` |
+| Chrome Extension | Item ID `iffpclemcbikoipdeecjnohkkhhkkmbm` | ID into `app/js/config.js` |
+
+5. Edit `app/js/config.js`, then release a new version (below). Android works without a new release.
+
+Use the same Google account and the same password or PIN on every device. The extension signs in with the account Chrome is signed in to.
+
+**Without Google Play** (some Raspberry Pi Android builds): create a **TVs and Limited Input devices** client and use **Settings → Sign in with a code instead**.
 
 ## What can be checked
 
@@ -43,7 +52,9 @@ Providers do not all expose limits through a key. Where they don't, use the note
 
 * Keys are encrypted with AES-256-GCM, using a key derived from your master password (PBKDF2-SHA256, 600,000 rounds). Google Drive only receives the encrypted file, in the app's hidden folder.
 * A test sends a key only to that provider (or to the address you enter for a custom one).
-* The vault locks after 10 idle minutes. A forgotten master password cannot be recovered.
+* The vault locks after 10 idle minutes. A forgotten password or PIN cannot be recovered.
+* At setup you choose a password (8+ characters) or a PIN (6+ digits). A PIN is much weaker if someone copies the encrypted file.
+* Android 10+: optional fingerprint or face unlock. Only biometrics that Android rates as strong are offered, so some phones' face unlock will not appear.
 
 ## Releasing an update
 

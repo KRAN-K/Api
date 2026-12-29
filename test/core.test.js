@@ -59,8 +59,7 @@ test('two devices sync through a fake Drive', async () => {
     if (req.method === 'POST') return reply(200, { id: 'f1' });
     return reply(200, { files: file ? [{ id: 'f1' }] : [] });
   };
-  const google = { clientId: 'c', clientSecret: 's', refreshToken: 'r' };
-  const run = async (password, entries) => Sync.sync({ http, google, password, session: await Vault.createSession(password, null, 100000), entries });
+  const run = async (password, entries) => Sync.sync({ http, token: 't', password, session: await Vault.createSession(password, null, 100000), entries });
   await run('same password', [{ id: 'a', key: 'sk-a', createdAt: 1, updatedAt: 1 }]);
   const second = await run('same password', [{ id: 'b', key: 'sk-b', createdAt: 2, updatedAt: 2 }]);
   assert.deepEqual(second.map((e) => e.id), ['a', 'b']);

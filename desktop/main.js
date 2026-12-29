@@ -1,5 +1,7 @@
 const { app, BrowserWindow, ipcMain, shell, net, Menu } = require('electron');
 const path = require('path');
+const crypto = require('crypto');
+const nodeHttp = require('http');
 const { pathToFileURL } = require('url');
 
 const page = path.join(__dirname, '..', 'app', 'index.html');
@@ -15,6 +17,43 @@ handle('http', async (req) => {
   return { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() };
 });
 handle('open', (url) => { if (isHttps(url)) shell.openExternal(url); });
+// Google's flow for desktop apps: system browser, reply on a local port, protected with PKCE.
+let pendingSignIn;
+handle('google-sign-in', (clientId, clientSecret) => {
+  pendingSignIn?.(new Error('Sign-in restarted'));
+  return new Promise((resolve, reject) => {
+    const verifier = crypto.randomBytes(48).toString('base64url');
+    const state = crypto.randomBytes(16).toString('base64url');
+    let redirect, timer;
+    const server = nodeHttp.createServer(async (req, res) => {
+      const q = new URL(req.url, 'http://127.0.0.1').searchParams;
+      if (q.get('state') !== state) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<p>You can close this tab and go back to API Key Vault.</p>');
+      try {
+        if (!q.get('code')) throw new Error('Google sign-in was cancelled');
+        const r = await net.fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code: q.get('code'), code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirect }).toString() });
+        const b = await r.json();
+        if (!r.ok || !b.refresh_token) throw new Error(b.error_description || 'Google sign-in failed');
+        if (b.scope && !b.scope.includes('drive.appdata')) throw new Error('Drive access was not ticked. Sign in again and allow it.');
+        const claims = b.id_token ? JSON.parse(Buffer.from(b.id_token.split('.')[1], 'base64url')) : {};
+        done(null, { refreshToken: b.refresh_token, email: claims.email || '' });
+      } catch (e) { done(e); }
+    });
+    function done(err, value) {
+      clearTimeout(timer); server.close(); pendingSignIn = null;
+      err ? reject(err) : resolve(value);
+    }
+    pendingSignIn = done;
+    server.on('error', done);
+    server.listen(0, '127.0.0.1', () => {
+      redirect = `http://127.0.0.1:${server.address().port}`;
+      timer = setTimeout(() => done(new Error('Sign-in timed out')), 180000);
+      shell.openExternal('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'code',
+        scope: 'openid email https://www.googleapis.com/auth/drive.appdata', state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', prompt: 'select_account consent' }));
+    });
+  });
+});
 handle('portable', () => !!process.env.PORTABLE_EXECUTABLE_DIR);
 handle('install-update', async () => {
   const { autoUpdater } = require('electron-updater');

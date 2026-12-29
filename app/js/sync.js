@@ -42,16 +42,32 @@
     return b.access_token;
   }
 
+  const FILES = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=createdTime&q=${encodeURIComponent(`name='${NAME}'`)}&fields=files(id)`;
+
+  // Returns the first uploaded vault in this Google account, or null. Used on a new device.
+  async function peek(http, token) {
+    const headers = { Authorization: 'Bearer ' + token };
+    const get = async (url) => {
+      const r = await http({ url, headers });
+      if (r.status >= 300) throw new Error('Google Drive: ' + (parse(r).error?.message || 'HTTP ' + r.status));
+      return r;
+    };
+    for (const f of parse(await get(FILES)).files || []) {
+      const r = await get(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
+      if (r.body) return parse(r);
+    }
+    return null;
+  }
+
   // Downloads every remote copy, merges with local, uploads the result. Returns merged entries.
-  async function sync({ http, google, password, session, entries }) {
-    const auth = { Authorization: 'Bearer ' + (await accessToken(http, google)) };
+  async function sync({ http, token, password, session, entries }) {
+    const auth = { Authorization: 'Bearer ' + token };
     const call = async (req) => {
       const r = await http({ ...req, headers: { ...auth, ...(req.headers || {}) } });
       if (r.status >= 300) throw new Error('Google Drive: ' + (parse(r).error?.message || 'HTTP ' + r.status));
       return r;
     };
-    const q = encodeURIComponent(`name='${NAME}'`);
-    const files = parse(await call({ url: `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=createdTime&q=${q}&fields=files(id)` })).files || [];
+    const files = parse(await call({ url: FILES })).files || [];
     let merged = entries;
     let cache = session;
     for (const f of files) {
@@ -59,7 +75,7 @@
       if (!res.body) continue; // created but never uploaded (interrupted first sync)
       let opened;
       try { opened = await g.Vault.open(password, parse(res), cache); }
-      catch (e) { throw new Error(e.message === 'Wrong master password' ? 'The synced vault uses a different master password. Use the same one on every device.' : e.message); }
+      catch (e) { throw new Error(e.message === 'Wrong master password' ? 'The synced vault uses a different master password or PIN. Use the same one on every device.' : e.message); }
       cache = opened.session;
       merged = g.Vault.merge(merged, opened.value.entries);
     }
@@ -70,5 +86,5 @@
     return merged;
   }
 
-  g.Sync = { startLogin, finishLogin, sync };
+  g.Sync = { startLogin, finishLogin, accessToken, peek, sync };
 })(globalThis);

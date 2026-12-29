@@ -5,6 +5,15 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.IntentSender;
+import android.content.SharedPreferences;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,6 +30,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.common.api.Scope;
+
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -31,15 +46,25 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
 public class MainActivity extends Activity {
     // A private https origin served from the APK, so storage and WebCrypto work.
     private static final String HOST = "appassets.local";
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
+    private static final String BIO_KEY = "vault-unlock";
+    private static final int GOOGLE_REQUEST = 41;
+    private String pendingGoogle;
     private WebView web;
 
     @Override
@@ -93,7 +118,193 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void reply(String id, JSONObject out) {
+        String js = "__androidReply(" + JSONObject.quote(id) + "," + JSONObject.quote(out.toString()) + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
+    private void reply(String id, String key, String value) {
+        try {
+            reply(id, new JSONObject().put(key, value));
+        } catch (org.json.JSONException ignored) {
+        }
+    }
+
+    // The master password or PIN is encrypted by a key in the Android Keystore that
+    // the hardware releases only after a strong fingerprint or face match.
+    private SharedPreferences bioPrefs() {
+        return getSharedPreferences("bio", MODE_PRIVATE);
+    }
+
+    private void bioClear() {
+        bioPrefs().edit().clear().apply();
+        try {
+            KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            ks.deleteEntry(BIO_KEY);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private Cipher bioCipher(boolean encrypt) throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (encrypt) {
+            KeyGenerator gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            gen.init(new KeyGenParameterSpec.Builder(BIO_KEY, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setUserAuthenticationRequired(true)
+                    .setInvalidatedByBiometricEnrollment(true)
+                    .build());
+            gen.generateKey();
+        }
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        SecretKey key = (SecretKey) ks.getKey(BIO_KEY, null);
+        if (encrypt) {
+            cipher.init(Cipher.ENCRYPT_MODE, key);
+        } else {
+            byte[] iv = Base64.decode(bioPrefs().getString("iv", ""), Base64.NO_WRAP);
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+        }
+        return cipher;
+    }
+
+    private void bioPrompt(String id, String secretToStore) {
+        if (Build.VERSION.SDK_INT < 29) {
+            reply(id, "error", "Needs Android 10 or newer");
+            return;
+        }
+        boolean encrypt = secretToStore != null;
+        try {
+            Cipher cipher = bioCipher(encrypt);
+            BiometricPrompt.Builder b = new BiometricPrompt.Builder(this)
+                    .setTitle(encrypt ? "Turn on quick unlock" : "Unlock API Key Vault")
+                    .setNegativeButton("Cancel", getMainExecutor(), (d, w) -> reply(id, "error", "cancelled"));
+            if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
+            b.build().authenticate(new BiometricPrompt.CryptoObject(cipher), new CancellationSignal(), getMainExecutor(),
+                    new BiometricPrompt.AuthenticationCallback() {
+                        @Override
+                        public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                            try {
+                                Cipher c = result.getCryptoObject().getCipher();
+                                if (encrypt) {
+                                    byte[] data = c.doFinal(secretToStore.getBytes(StandardCharsets.UTF_8));
+                                    bioPrefs().edit()
+                                            .putString("iv", Base64.encodeToString(c.getIV(), Base64.NO_WRAP))
+                                            .putString("data", Base64.encodeToString(data, Base64.NO_WRAP))
+                                            .apply();
+                                    reply(id, "ok", "1");
+                                } else {
+                                    byte[] data = Base64.decode(bioPrefs().getString("data", ""), Base64.NO_WRAP);
+                                    reply(id, "secret", new String(c.doFinal(data), StandardCharsets.UTF_8));
+                                }
+                            } catch (Exception e) {
+                                reply(id, "error", "Could not use the stored key");
+                            }
+                        }
+
+                        @Override
+                        public void onAuthenticationError(int code, CharSequence message) {
+                            reply(id, "error", code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ? "cancelled" : message.toString());
+                        }
+                    });
+        } catch (KeyPermanentlyInvalidatedException e) {
+            bioClear();
+            reply(id, "error", "Your fingerprints or face changed. Enter your password or PIN, then turn quick unlock on again.");
+        } catch (Exception e) {
+            reply(id, "error", "No strong fingerprint or face is available on this phone");
+        }
+    }
+
+    // Google's own account pop-up, through Google Play services.
+    private void authorize(String id, boolean interactive) {
+        AuthorizationRequest request = AuthorizationRequest.builder()
+                .setRequestedScopes(Arrays.asList(
+                        new Scope("https://www.googleapis.com/auth/drive.appdata"),
+                        new Scope("https://www.googleapis.com/auth/userinfo.email")))
+                .build();
+        Identity.getAuthorizationClient(this).authorize(request)
+                .addOnSuccessListener(result -> {
+                    if (!result.hasResolution()) {
+                        deliver(id, result);
+                    } else if (!interactive) {
+                        reply(id, "error", "Google needs you to sign in again. Sign out and sign in under Settings.");
+                    } else {
+                        if (pendingGoogle != null) reply(pendingGoogle, "error", "Sign-in restarted");
+                        pendingGoogle = id;
+                        try {
+                            startIntentSenderForResult(result.getPendingIntent().getIntentSender(), GOOGLE_REQUEST, null, 0, 0, 0);
+                        } catch (IntentSender.SendIntentException e) {
+                            pendingGoogle = null;
+                            reply(id, "error", "Could not open Google sign-in");
+                        }
+                    }
+                })
+                .addOnFailureListener(e -> reply(id, "error", googleError(e)));
+    }
+
+    @Override
+    protected void onActivityResult(int code, int resultCode, Intent data) {
+        super.onActivityResult(code, resultCode, data);
+        if (code != GOOGLE_REQUEST || pendingGoogle == null) return;
+        String id = pendingGoogle;
+        pendingGoogle = null;
+        try {
+            deliver(id, Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));
+        } catch (ApiException e) {
+            reply(id, "error", googleError(e));
+        }
+    }
+
+    private void deliver(String id, AuthorizationResult result) {
+        if (result.getAccessToken() == null) reply(id, "error", "Google did not return access");
+        else reply(id, "token", result.getAccessToken());
+    }
+
+    private String googleError(Exception e) {
+        int code = e instanceof ApiException ? ((ApiException) e).getStatusCode() : 0;
+        if (code == 10) return "Google sign-in is not set up for this app yet. See the README.";
+        if (code == 16 || code == 12501) return "Google sign-in was cancelled";
+        return "Google sign-in is not available on this device (code " + code + ")";
+    }
+
     private class Bridge {
+        @JavascriptInterface
+        public void googleToken(String id, boolean interactive) {
+            runOnUiThread(() -> authorize(id, interactive));
+        }
+
+        @JavascriptInterface
+        public String bioStatus() {
+            if (Build.VERSION.SDK_INT < 29) return "unsupported";
+            BiometricManager m = getSystemService(BiometricManager.class);
+            if (m == null) return "unsupported";
+            int r = Build.VERSION.SDK_INT >= 30 ? m.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) : m.canAuthenticate();
+            if (r == BiometricManager.BIOMETRIC_SUCCESS) return "ready";
+            return r == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ? "none" : "unsupported";
+        }
+
+        @JavascriptInterface
+        public boolean bioEnabled() {
+            return bioPrefs().contains("data");
+        }
+
+        @JavascriptInterface
+        public void bioEnable(String id, String secret) {
+            runOnUiThread(() -> bioPrompt(id, secret));
+        }
+
+        @JavascriptInterface
+        public void bioUnlock(String id) {
+            runOnUiThread(() -> bioPrompt(id, null));
+        }
+
+        @JavascriptInterface
+        public void bioDisable() {
+            bioClear();
+        }
+
         @JavascriptInterface
         public void http(String id, String json) {
             pool.execute(() -> {
@@ -107,8 +318,7 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                     return;
                 }
-                String js = "__androidReply(" + JSONObject.quote(id) + "," + JSONObject.quote(out.toString()) + ")";
-                runOnUiThread(() -> web.evaluateJavascript(js, null));
+                reply(id, out);
             });
         }
 

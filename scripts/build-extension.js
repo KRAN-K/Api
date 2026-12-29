@@ -2,6 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
 const { version } = require('../package.json');
+require('../app/js/config.js');
+const clientId = globalThis.GOOGLE.extensionClientId;
+// A fixed public key keeps the extension ID the same everywhere, which Google sign-in requires.
+const key = fs.readFileSync(path.join(root, 'extension', 'key.pub'), 'utf8').trim();
 const out = path.join(root, 'dist', 'extension');
 fs.rmSync(out, { recursive: true, force: true });
 fs.cpSync(path.join(root, 'app'), out, { recursive: true });
@@ -12,7 +16,9 @@ fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({
   description: 'Store API keys encrypted, test them, see limits and sync with Google.',
   action: { default_title: 'API Key Vault' },
   background: { service_worker: 'background.js' },
-  permissions: ['storage'],
+  key,
+  permissions: ['storage', 'identity'],
+  ...(clientId ? { oauth2: { client_id: clientId, scopes: ['https://www.googleapis.com/auth/drive.appdata', 'https://www.googleapis.com/auth/userinfo.email'] } } : {}),
   host_permissions: hosts.map((h) => `https://${h}/*`),
   optional_host_permissions: ['https://*/*'],
   minimum_chrome_version: '116'
