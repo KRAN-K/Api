@@ -45,3 +45,4 @@ pre.log{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:60v
 button#verBtn{font-size:12px;padding:2px 10px;border-radius:999px;color:var(--muted)}
 button#verBtn.update{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:700}
 button#banner{display:block;width:100%;border:0;border-radius:0;text-align:left;font:inherit;background:var(--accent);color:var(--on-accent);cursor:pointer}button#banner[hidden]{display:none}
+button.wide{display:block;width:100%;margin-top:10px}

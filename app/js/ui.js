@@ -305,7 +305,7 @@
     };
     search.addEventListener('input', draw);
     draw();
-    show(stats, h('div', { className: 'card' }, search), list);
+    show(stats, h('div', { className: 'card' }, search, h('button', { className: 'primary wide', onclick: testAll }, 'Test all keys')), list);
   }
 
   function importText() {
@@ -366,10 +366,19 @@
     if (!view.querySelector('form')) home();
   }
 
+  let testingAll = false;
   async function testAll() {
+    if (testingAll) return;
+    const items = live();
+    if (!items.length) return say('No keys to test yet.');
+    testingAll = true;
     const at = epoch;
-    for (const e of live()) { if (at !== epoch) return; await test(e, false); }
-    if (at === epoch) say('Finished testing all keys.');
+    try {
+      for (const e of items) { if (at !== epoch) return; await test(e, false); }
+      if (at !== epoch) return;
+      const active = live().filter(FILTERS.active).length, problem = live().filter(FILTERS.problem).length;
+      say(`Tested ${items.length} key(s): ${active} active, ${problem} with a problem.`);
+    } finally { testingAll = false; }
   }
 
   function edit(entry) {
@@ -693,7 +702,6 @@
   }
 
   $('#addBtn').onclick = () => edit();
-  $('#testAllBtn').onclick = testAll;
   $('#connectBtn').onclick = connectionsScreen;
   $('#syncBtn').onclick = () => doSync(false);
   $('#settingsBtn').onclick = settings;
