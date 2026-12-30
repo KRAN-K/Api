@@ -1,7 +1,7 @@
 {
   "name": "api-key-vault",
   "productName": "API Key Vault",
-  "version": "1.10.4",
+  "version": "1.10.5",
   "description": "Encrypted API key storage with status and limit checks, Google sync and updates",
   "author": "KRAN-K",
   "main": "desktop/main.js",

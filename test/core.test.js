@@ -201,3 +201,19 @@ test('xKiro keys are not mistaken for OpenAI ones', async () => {
   assert.equal(url, 'https://api.xkiro.com/v1/usage');
   assert.equal(out.status, 'active');
 });
+
+test('update folder check says what is wrong', async () => {
+  require('../app/js/selfupdate.js');
+  const had = globalThis.chrome;
+  globalThis.chrome = { runtime: { getManifest: () => ({ key: 'k', version: '2.0.0' }) } };
+  const dir = (manifest) => ({ name: 'ext', getFileHandle: async () => {
+    if (!manifest) throw Object.assign(new Error('gone'), { name: 'NotFoundError' });
+    return { getFile: async () => ({ text: async () => JSON.stringify(manifest) }) };
+  } });
+  try {
+    const why = (m) => globalThis.SelfUpdate.folderProblem(dir(m));
+    assert.match(await why(null), /manifest\.json.*NotFoundError/);
+    assert.match(await why({ key: 'other' }), /different extension/);
+    assert.match(await why({ key: 'k', version: '1.0.0' }), /holds version 1\.0\.0/);
+  } finally { globalThis.chrome = had; }
+});

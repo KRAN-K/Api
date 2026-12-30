@@ -608,7 +608,7 @@
       bioCard(),
       themeCard(),
       h('div', { className: 'card' }, h('h2', {}, 'Updates'), h('p', { className: 'muted' }, 'Installed version ' + APP_VERSION),
-        h('button', { onclick: () => checkUpdate(updateOut) }, 'Check for updates'), updateOut),
+        h('button', { onclick: () => checkUpdate(updateOut) }, 'Check for updates'), P.kind === 'extension' && SelfUpdate.supported() ? folderCheck() : null, updateOut),
       h('div', { className: 'card' }, h('h2', {}, 'Backup'), backup,
         h('div', { className: 'row' },
           h('button', { onclick: async () => { backup.value = JSON.stringify(await Vault.seal(session, { entries: data.entries })); await P.copy(backup.value); say('Encrypted backup copied.'); } }, 'Copy encrypted backup'),
@@ -718,6 +718,14 @@
   }
   // The extension installs its own update. Chrome wants a fresh click before it grants the folder.
   const canSelfUpdate = (info) => P.kind === 'extension' && !!info.asset && SelfUpdate.supported();
+  // Lets the folder for one-click updates be picked and proven before there is an update.
+  function folderCheck() {
+    const status = h('p', { className: 'muted' });
+    return h('div', {}, h('button', { onclick: async () => {
+      try { await SelfUpdate.folder(); status.textContent = 'This folder is right. One-click updates will use it.'; }
+      catch (e) { status.textContent = e.name === 'AbortError' ? 'No folder picked.' : e.message; }
+    } }, 'Check update folder'), status);
+  }
   function selfUpdateCard(info) {
     const status = h('p', { className: 'muted' });
     const button = h('button', { className: 'primary wide', onclick: async () => {

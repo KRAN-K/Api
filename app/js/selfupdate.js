@@ -69,24 +69,33 @@
     });
   }
 
-  // Proves the folder is the one Chrome is running from: a file written there must be readable
-  // at the extension's own address.
-  async function isLoadedFolder(dir) {
+  // Says why a folder is not the one Chrome is running from, or '' if it is. The proof is that
+  // a file written there can be read at the extension's own address.
+  async function folderProblem(dir) {
+    const here = g.chrome.runtime.getManifest(), at = `“${dir.name}”`;
+    let found;
+    try { found = JSON.parse(await (await (await dir.getFileHandle('manifest.json')).getFile()).text()); }
+    catch (e) { return `Could not read manifest.json in ${at} (${e.name}). Pick the folder that has manifest.json directly inside it.`; }
+    if (found.key !== here.key) return `${at} holds a different extension.`;
+    if (found.version !== here.version) return `${at} holds version ${found.version}, but Chrome is running ${here.version}. It is another copy.`;
     const name = 'update-check.txt', mark = g.crypto.randomUUID();
     try {
-      await write(dir, name, mark);
+      try { await write(dir, name, mark); } catch (e) { return `Chrome could not write in ${at}: ${e.name}: ${e.message}`; }
       const res = await fetch(g.chrome.runtime.getURL(name), { cache: 'no-store' });
-      return (await res.text()) === mark;
-    } catch { return false; } finally { await dir.removeEntry(name).catch(() => {}); }
+      return (await res.text()) === mark ? '' : `${at} is a copy, not the folder Chrome loaded.`;
+    } catch (e) {
+      return `A test file written to ${at} could not be read back (${e.message}). Chrome probably loaded another copy.`;
+    } finally { await dir.removeEntry(name).catch(() => {}); }
   }
 
   // Must be called straight from a click: Chrome only asks for folder access then.
   async function folder() {
     let dir = await db('readonly', (s) => s.get('folder')).catch(() => null);
     if (dir && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('Permission for the folder was declined.');
-    if (dir && (await isLoadedFolder(dir))) return dir;
+    if (dir && !(await folderProblem(dir))) return dir;
     dir = await g.showDirectoryPicker({ id: 'extension', mode: 'readwrite' });
-    if (!(await isLoadedFolder(dir))) throw new Error('That is not the folder this extension runs from. Look for “Loaded from” under Details on chrome://extensions.');
+    const problem = await folderProblem(dir);
+    if (problem) throw new Error(problem + ' “Loaded from” under Details on chrome://extensions shows the right one.');
     await db('readwrite', (s) => s.put(dir, 'folder')).catch(() => {}); // worst case it asks again next time
     return dir;
   }
@@ -104,5 +113,5 @@
   }
 
   const supported = () => !!(g.showDirectoryPicker && g.chrome?.runtime?.reload);
-  g.SelfUpdate = { run, supported, unzip, unpack, writeAll };
+  g.SelfUpdate = { run, folder, folderProblem, supported, unzip, unpack, writeAll };
 })(globalThis);
