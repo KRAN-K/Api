@@ -244,6 +244,22 @@
   const opened = new Set(); // cards you have unfolded stay unfolded while the list redraws
   const table = (rows) => h('table', {}, rows.map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v))));
 
+  // A note typed on the card saves itself when the box loses focus, so a Test can't discard it.
+  function noteBox(e) {
+    const status = h('span', { className: 'muted' });
+    const box = h('textarea', { className: 'note', rows: 3, value: e.notes || '', placeholder: 'Type a note for this key…', 'aria-label': 'Notes' });
+    const store = async () => {
+      const cur = data.entries.find((x) => x.id === e.id && !x.deleted), text = box.value.trim();
+      if (!cur || (cur.notes || '') === text) return;
+      cur.notes = e.notes = text; cur.updatedAt = e.updatedAt = Date.now();
+      log('noted ' + (cur.label || cur.provider));
+      await save(); status.textContent = 'Saved';
+    };
+    box.addEventListener('change', store);
+    box.addEventListener('input', () => { status.textContent = ''; });
+    return [h('h4', {}, 'Notes'), box, h('div', { className: 'row' }, h('button', { onclick: store }, 'Save note'), status)];
+  }
+
   function card(e) {
     const c = e.lastCheck;
     const p = Providers.list[e.provider] || Providers.list.custom;
@@ -287,7 +303,7 @@
       h('p', { className: 'muted' }, c ? `${c.message} · checked ${new Date(c.at).toLocaleString()}` : 'Press Test to read account details and limits.'),
       c?.rows?.length ? table(c.rows) : null,
       h('p', { className: 'muted' }, p.note),
-      e.notes ? [h('h4', {}, 'Notes'), h('p', {}, e.notes)] : null,
+      noteBox(e),
       h('h4', {}, 'Expiry'),
       h('p', { className: 'muted' }, e.expires ? `Expires ${e.expires}. ` : 'No expiry date saved. ', 'A key cannot extend itself: renew it on the provider’s site, then paste the new one in with Edit.'),
       page ? h('button', { onclick: () => P.openUrl(page) }, 'Renew on provider’s site') : null,
@@ -554,7 +570,7 @@
       log('synced');
       await save(false);
       say('Synced ' + new Date().toLocaleTimeString());
-      if (before !== JSON.stringify(data.entries) && !view.querySelector('form, textarea')) home();
+      if (before !== JSON.stringify(data.entries) && !view.querySelector('form, textarea:not(.note)') && !document.activeElement?.matches?.('textarea')) home();
     } catch (e) { if (at === epoch) { say('Sync failed: ' + e.message); log('sync failed: ' + e.message); } }
     finally { syncing = false; }
   }
