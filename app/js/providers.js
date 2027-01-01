@@ -194,6 +194,13 @@
         return { res: r, rows: [...(r.status === 200 ? modelRows(ids(json(r))) : []), ...rateHeaders(r)] };
       }
     },
+    laxgate: {
+      name: 'Laxgate', hosts: ['https://api.laxgate.com'], note: 'Laxgate publishes no API documentation that I could find. Balance is on its dashboard.',
+      async check(e, http) {
+        const r = await http({ url: 'https://api.laxgate.com/v1/models', headers: bearer(e.key) });
+        return { res: r, rows: [...(r.status === 200 ? modelRows(ids(json(r))) : []), ...rateHeaders(r)] };
+      }
+    },
     aihorde: {
       name: 'AI Horde', hosts: ['https://aihorde.net', 'https://oai.aihorde.net'], note: 'Free and run by volunteers, so replies can be slow.',
       async check(e, http) {
@@ -219,6 +226,7 @@
     aihorde: { base: 'https://oai.aihorde.net/v1', allFree: true },
     numes: { base: 'https://api.numes.ai/api/v1', auth: true },
     orcarouter: { base: 'https://api.orcarouter.ai/v1', auth: true },
+    laxgate: { base: 'https://api.laxgate.com/v1', auth: true },
     venice: { base: 'https://api.venice.ai/api/v1' },
     nicrron: { base: 'https://api.nicrron.ai/v1' },
     aimlapi: { base: 'https://api.aimlapi.com/v1' },
@@ -252,7 +260,7 @@
   }
 
   // Keys saved as "Other" or under OpenAI are recognised by their address, never sent somewhere else on a guess.
-  const DOMAINS = { 'venice.ai': 'venice', 'numes.ai': 'numes', 'nicrron.ai': 'nicrron', 'aimlapi.com': 'aimlapi', 'xfield.cloud.brutal.ai': 'brutal', 'aihorde.net': 'aihorde', 'xkiro.com': 'xkiro', 'openrouter.ai': 'openrouter', 'orcarouter.ai': 'orcarouter' };
+  const DOMAINS = { 'venice.ai': 'venice', 'numes.ai': 'numes', 'nicrron.ai': 'nicrron', 'aimlapi.com': 'aimlapi', 'xfield.cloud.brutal.ai': 'brutal', 'aihorde.net': 'aihorde', 'xkiro.com': 'xkiro', 'openrouter.ai': 'openrouter', 'orcarouter.ai': 'orcarouter', 'laxgate.com': 'laxgate' };
   const hostOf = (s) => { try { return new URL(String(s || '').trim()).hostname; } catch { return ''; } };
   const known = (host) => Object.entries(DOMAINS).find(([d]) => host === d || host.endsWith('.' + d))?.[1];
   function providerFor(e) {

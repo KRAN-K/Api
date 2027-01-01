@@ -1,6 +1,6 @@
 // Developer helpers: provider detection, .env import/export and curl commands.
 (function (g) {
-  const ENV = { openai: 'OPENAI_API_KEY', xkiro: 'XKIRO_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY', openrouter: 'OPENROUTER_API_KEY', orcarouter: 'ORCAROUTER_API_KEY', groq: 'GROQ_API_KEY', mistral: 'MISTRAL_API_KEY', deepseek: 'DEEPSEEK_API_KEY', xai: 'XAI_API_KEY', together: 'TOGETHER_API_KEY', cohere: 'COHERE_API_KEY', huggingface: 'HF_TOKEN', replicate: 'REPLICATE_API_TOKEN', elevenlabs: 'ELEVENLABS_API_KEY', github: 'GITHUB_TOKEN', stripe: 'STRIPE_SECRET_KEY' };
+  const ENV = { openai: 'OPENAI_API_KEY', xkiro: 'XKIRO_API_KEY', anthropic: 'ANTHROPIC_API_KEY', gemini: 'GEMINI_API_KEY', openrouter: 'OPENROUTER_API_KEY', orcarouter: 'ORCAROUTER_API_KEY', laxgate: 'LAXGATE_API_KEY', groq: 'GROQ_API_KEY', mistral: 'MISTRAL_API_KEY', deepseek: 'DEEPSEEK_API_KEY', xai: 'XAI_API_KEY', together: 'TOGETHER_API_KEY', cohere: 'COHERE_API_KEY', huggingface: 'HF_TOKEN', replicate: 'REPLICATE_API_TOKEN', elevenlabs: 'ELEVENLABS_API_KEY', github: 'GITHUB_TOKEN', stripe: 'STRIPE_SECRET_KEY' };
   const PREFIX = [[/^sk-ant-/, 'anthropic'], [/^sk-or-/, 'openrouter'], [/^sk-xt-/, 'xkiro'], [/^sk-orca-/, 'orcarouter'], [/^sk-/, 'openai'], [/^AIza/, 'gemini'], [/^gsk_/, 'groq'], [/^xai-/, 'xai'], [/^hf_/, 'huggingface'], [/^r8_/, 'replicate'], [/^(gh[pousr]_|github_pat_)/, 'github'], [/^(sk|rk)_(live|test)_/, 'stripe']];
   const detect = (key) => PREFIX.find(([re]) => re.test(key.trim()))?.[1] || null;
 

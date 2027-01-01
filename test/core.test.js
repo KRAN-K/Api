@@ -238,6 +238,10 @@ test('only free chat models are listed, and keys are left out', async () => {
   assert.ok(report.includes('a:free') && !report.includes('sk-secret'));
 });
 
+test('a Laxgate card saved under its page address is recognised', () => {
+  assert.equal(Providers.providerFor({ provider: 'custom', label: 'https://console.laxgate.com/api-keys', key: 'k' }), 'laxgate');
+});
+
 test('OrcaRouter keys are recognised and its free names are picked out', async () => {
   assert.equal(Providers.providerFor({ provider: 'custom', label: 'OrcaRouter', key: 'sk-orca-1' }), 'orcarouter');
   const data = [{ id: 'orcarouter/free' }, { id: 'z-ai/glm-5.3-flash-free' }, { id: 'openai/gpt-4o' }, { id: 'carefree' }];
