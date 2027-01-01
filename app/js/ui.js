@@ -260,6 +260,57 @@
     return [h('h4', {}, 'Notes'), box, h('div', { className: 'row' }, h('button', { onclick: store }, 'Save note'), status)];
   }
 
+  async function loadFree(entry) {
+    const cur = () => data.entries.find((x) => x.id === entry.id && !x.deleted);
+    const at = epoch;
+    let free;
+    try { free = await Providers.freeModels(entry, P.http); }
+    catch (err) { return 'Could not load the free models: ' + err.message; }
+    const now = cur();
+    if (at !== epoch || !free || !now || now.key !== entry.key) return '';
+    now.free = entry.free = free;
+    await save();
+    return '';
+  }
+
+  // A drop-down of the free models only. Choosing one copies its name.
+  function freeBox(e) {
+    const c = Providers.catalogs[e.provider];
+    const box = h('div', {});
+    const draw = (problem) => {
+      const f = e.free;
+      const pick = h('select', { 'aria-label': 'Free models', onchange: async () => {
+        if (!pick.value) return;
+        await P.copy(pick.value); say(pick.value + ' copied.');
+      } }, h('option', { value: '' }, `${f?.ids.length || 0} free model(s): choose one to copy`), (f?.ids || []).map((id) => h('option', { value: id }, id)));
+      const button = h('button', { onclick: async () => { button.disabled = true; button.textContent = 'Loading…'; draw(await loadFree(e)); } }, f ? 'Refresh' : 'Load free models');
+      box.replaceChildren(...[h('h4', {}, 'Free models'),
+        f?.ids.length ? pick : null,
+        f && !f.ids.length ? h('p', { className: 'muted' }, f.known ? 'No free chat models right now.' : 'This provider does not say which models are free.') : null,
+        f?.ids.length ? h('p', { className: 'muted' }, `Base URL: ${c.base} · free models can still have daily limits.`) : null,
+        problem ? h('p', { className: 'muted' }, problem) : null,
+        h('div', { className: 'row' }, button)].filter(Boolean));
+    };
+    if (c) draw(); else box.replaceChildren(h('h4', {}, 'Free models'), h('p', { className: 'muted' }, 'No free model list for this provider.'));
+    return box;
+  }
+
+  async function copyFree() {
+    say('Loading free models…');
+    const at = epoch;
+    let failed = 0;
+    for (const e of live().filter((x) => Providers.catalogs[Providers.providerFor(x)])) {
+      e.provider = Providers.providerFor(e);
+      if (await loadFree(e)) failed++;
+      if (at !== epoch) return;
+    }
+    const providers = Providers.freeReport(live());
+    if (!providers.length) return say('No free models found for your saved keys.');
+    await P.copy(JSON.stringify({ about: 'Free models for my saved API providers. OpenAI-compatible base URLs. Keys are not included.', providers }, null, 2));
+    say(`Copied the free models from ${providers.length} provider(s). No keys included.` + (failed ? ` ${failed} list(s) could not be loaded.` : ''));
+    if (!view.querySelector('form')) home();
+  }
+
   function card(e) {
     const c = e.lastCheck;
     const p = Providers.list[e.provider] || Providers.list.custom;
@@ -303,6 +354,7 @@
       h('p', { className: 'muted' }, c ? `${c.message} · checked ${new Date(c.at).toLocaleString()}` : 'Press Test to read account details and limits.'),
       c?.rows?.length ? table(c.rows) : null,
       h('p', { className: 'muted' }, p.note),
+      freeBox(e),
       noteBox(e),
       h('h4', {}, 'Expiry'),
       h('p', { className: 'muted' }, e.expires ? `Expires ${e.expires}. ` : 'No expiry date saved. ', 'A key cannot extend itself: renew it on the provider’s site, then paste the new one in with Edit.'),
@@ -353,7 +405,7 @@
     };
     search.addEventListener('input', draw);
     draw();
-    show(whoCard(), stats, h('div', { className: 'card' }, search, h('button', { className: 'primary wide', onclick: testAll }, 'Test all keys')), list);
+    show(whoCard(), stats, h('div', { className: 'card' }, search, h('button', { className: 'primary wide', onclick: testAll }, 'Test all keys'), h('button', { className: 'wide', onclick: copyFree }, 'Copy free models for my chat AI')), list);
   }
 
   function importText() {
@@ -411,6 +463,8 @@
     const cur = data.entries.find((x) => x.id === entry.id);
     if (!cur || cur.deleted || cur.key !== entry.key) return;
     cur.lastCheck = result;
+    if (result.status === 'active' && Providers.catalogs[cur.provider]) await loadFree(cur);
+    if (at !== epoch) return;
     const expires = Tools.expiryFrom(result); // fill in the date when the service reports one
     if (expires && expires !== cur.expires) { cur.expires = expires; cur.updatedAt = Date.now(); }
     log(`test ${cur.label || cur.provider}: ${result.status}`);

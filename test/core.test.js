@@ -217,3 +217,23 @@ test('update folder check says what is wrong', async () => {
     assert.match(await why({ key: 'k', version: '1.0.0' }), /holds version 1\.0\.0/);
   } finally { globalThis.chrome = had; }
 });
+
+test('keys are recognised by address and never sent elsewhere on a guess', () => {
+  const f = (e) => Providers.providerFor({ provider: 'custom', key: 'sk-xt-1', ...e });
+  assert.equal(f({}), 'xkiro');
+  assert.equal(f({ testUrl: 'https://xfield.cloud.brutal.ai/api/v1/key' }), 'brutal');
+  assert.equal(f({ label: 'https://xfield.cloud.brutal.ai/console/keys' }), 'brutal');
+  assert.equal(f({ testUrl: 'https://api.example.com/me' }), 'custom');
+  assert.equal(f({ label: 'https://notvenice.ai/' }), 'custom');
+  assert.equal(f({ key: 'k', label: 'https://venice.ai/' }), 'venice');
+});
+
+test('only free chat models are listed, and keys are left out', async () => {
+  const data = [{ id: 'a:free' }, { id: 'b', access_tier: 'paid' }, { id: 'c', access_tier: 'free' }, { id: 'd', modality: 'image', pricing: { prompt: '0', completion: '0' } }, { id: 'e', pricing: { prompt: '0', completion: '0' } }, { id: 'f', pricing: { prompt: '0.1', completion: '0' } }];
+  const free = await Providers.freeModels({ provider: 'openrouter', key: 'k' }, async (req) => { assert.deepEqual(req.headers, {}); return reply(200, { data }); });
+  assert.deepEqual(free.ids, ['a:free', 'c', 'e']);
+  const none = await Providers.freeModels({ provider: 'aimlapi', key: 'k' }, async () => reply(200, { data: [{ id: 'x' }] }));
+  assert.deepEqual([none.ids, none.known], [[], false]);
+  const report = JSON.stringify(Providers.freeReport([{ provider: 'openrouter', key: 'sk-secret', free }]));
+  assert.ok(report.includes('a:free') && !report.includes('sk-secret'));
+});

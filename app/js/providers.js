@@ -42,6 +42,20 @@
     };
   }
 
+  // A provider with one address that only a working key can read.
+  function keyCheck(name, origin, path, note) {
+    return {
+      name, note, hosts: [origin],
+      async check(e, http) {
+        const r = await http({ url: origin + path, headers: bearer(e.key) });
+        const b = r.status === 200 ? json(r) : {};
+        const d = b.data && !Array.isArray(b.data) ? b.data : b;
+        const rows = facts(Object.entries(d).filter(([k, v]) => /limit|remaining|usage|used|balance|credit|plan|tier|expir|label|name/i.test(k) && ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 12).map(([k, v]) => [k.replace(/_/g, ' '), v]));
+        return { res: r, rows };
+      }
+    };
+  }
+
   const list = {
     openai: compat('OpenAI', 'https://api.openai.com/v1', ['gpt-4.1-nano', 'gpt-4o-mini', 'gpt-4.1-mini'], 'Rate limits show only with a deep check. Spend and billing limits are on the OpenAI dashboard.', 'max_completion_tokens'),
     anthropic: {
@@ -168,6 +182,19 @@
         return { res: r, rows: r.status === 200 ? [['Mode', b.livemode ? 'LIVE' : 'test'], ...facts([['Available', money(b.available)], ['Pending', money(b.pending)]])] : [] };
       }
     },
+    venice: keyCheck('Venice', 'https://api.venice.ai', '/api/v1/api_keys/rate_limits', 'Venice’s API is paid: an active key still needs credit.'),
+    numes: keyCheck('Numes', 'https://api.numes.ai', '/api/v1/key', 'Models ending in :free cost nothing.'),
+    nicrron: keyCheck('Nicrron', 'https://api.nicrron.ai', '/v1/key', 'Chat models need paid credit.'),
+    aimlapi: keyCheck('AIMLAPI', 'https://api.aimlapi.com', '/v1/key', 'Its model list does not show prices.'),
+    brutal: keyCheck('Brutal AI', 'https://xfield.cloud.brutal.ai', '/api/v1/key', 'Brutal AI publishes no API documentation that I could find.'),
+    aihorde: {
+      name: 'AI Horde', hosts: ['https://aihorde.net', 'https://oai.aihorde.net'], note: 'Free and run by volunteers, so replies can be slow.',
+      async check(e, http) {
+        const r = await http({ url: 'https://aihorde.net/api/v2/find_user', headers: { apikey: e.key } });
+        const b = json(r);
+        return { res: r.status === 404 ? { ...r, status: 401 } : r, rows: facts([['Account', b.username], ['Kudos', b.kudos]]) };
+      }
+    },
     custom: {
       name: 'Other / custom', hosts: [], note: 'Sends the key to the test address you enter, in the header you choose.',
       async check(e, http) {
@@ -178,7 +205,54 @@
     }
   };
 
-  const providerFor = (e) => (/^sk-xt-/.test(e.key) && ['openai', 'custom'].includes(e.provider) ? 'xkiro' : e.provider);
+  // The chat base address to give a chat app, and where each service lists its models.
+  const catalogs = {
+    xkiro: { base: 'https://api.xkiro.com/v1' },
+    openrouter: { base: 'https://openrouter.ai/api/v1' },
+    aihorde: { base: 'https://oai.aihorde.net/v1', allFree: true },
+    numes: { base: 'https://api.numes.ai/api/v1', auth: true },
+    venice: { base: 'https://api.venice.ai/api/v1' },
+    nicrron: { base: 'https://api.nicrron.ai/v1' },
+    aimlapi: { base: 'https://api.aimlapi.com/v1' },
+    brutal: { base: 'https://xfield.cloud.brutal.ai/api/v1', auth: true }
+  };
+  const isZero = (v) => v !== undefined && v !== null && v !== '' && Number(v) === 0;
+  const priceOf = (m) => m.pricing || m.model_spec?.pricing || {};
+  const inOut = (p) => [p.prompt ?? p.input?.usd ?? p.input, p.completion ?? p.output?.usd ?? p.output];
+  // Free chat models only. `known` is false when the list says nothing about price.
+  function freeFrom(models, allFree) {
+    const chat = models.filter((m) => m.id && (!m.modality || /chat|text$/.test(m.modality)) && (!m.type || /model|text|chat|llm/i.test(m.type)) && (m.architecture?.output_modalities || ['text']).includes('text'));
+    const marked = (m) => /:free$/.test(m.id) || !!m.access_tier || inOut(priceOf(m)).some((v) => v !== undefined);
+    const free = (m) => allFree || /:free$/.test(m.id) || m.access_tier === 'free' || inOut(priceOf(m)).every(isZero);
+    return { ids: [...new Set(chat.filter(free).map((m) => m.id))].sort(), known: !!allFree || models.some(marked) };
+  }
+  async function freeModels(entry, http) {
+    const c = catalogs[entry.provider];
+    if (!c) return null;
+    const r = await http({ url: c.base + '/models', headers: c.auth ? bearer(entry.key) : {} });
+    if (r.status !== 200) throw new Error('the model list replied HTTP ' + r.status);
+    const b = json(r);
+    const models = Array.isArray(b) ? b : b.data || b.models || [];
+    if (!models.length) throw new Error('the model list came back empty');
+    return { at: Date.now(), ...freeFrom(models, c.allFree) };
+  }
+  // A list a chat app can read. It never includes keys.
+  function freeReport(entries) {
+    const seen = new Map();
+    for (const e of entries) if (catalogs[e.provider] && e.free?.ids.length) seen.set(e.provider, { name: list[e.provider].name, base_url: catalogs[e.provider].base, checked: new Date(e.free.at).toISOString(), free_models: e.free.ids });
+    return [...seen.values()];
+  }
+
+  // Keys saved as "Other" or under OpenAI are recognised by their address, never sent somewhere else on a guess.
+  const DOMAINS = { 'venice.ai': 'venice', 'numes.ai': 'numes', 'nicrron.ai': 'nicrron', 'aimlapi.com': 'aimlapi', 'xfield.cloud.brutal.ai': 'brutal', 'aihorde.net': 'aihorde', 'xkiro.com': 'xkiro', 'openrouter.ai': 'openrouter' };
+  const hostOf = (s) => { try { return new URL(String(s || '').trim()).hostname; } catch { return ''; } };
+  const known = (host) => Object.entries(DOMAINS).find(([d]) => host === d || host.endsWith('.' + d))?.[1];
+  function providerFor(e) {
+    if (!['openai', 'custom'].includes(e.provider)) return e.provider;
+    const host = (e.provider === 'custom' && hostOf(e.testUrl)) || hostOf(e.label);
+    if (host) return known(host) || e.provider;
+    return /^sk-xt-/.test(e.key) ? 'xkiro' : e.provider;
+  }
 
   async function check(entry, http, deep) {
     const p = list[entry.provider] || list.custom;
@@ -192,5 +266,5 @@
     }
   }
 
-  g.Providers = { list, check, statusOf, providerFor };
+  g.Providers = { list, check, statusOf, providerFor, freeModels, freeReport, catalogs };
 })(globalThis);
