@@ -187,6 +187,13 @@
     nicrron: keyCheck('Nicrron', 'https://api.nicrron.ai', '/v1/key', 'Chat models need paid credit.'),
     aimlapi: keyCheck('AIMLAPI', 'https://api.aimlapi.com', '/v1/key', 'Its model list does not show prices.'),
     brutal: keyCheck('Brutal AI', 'https://xfield.cloud.brutal.ai', '/api/v1/key', 'Brutal AI publishes no API documentation that I could find.'),
+    orcarouter: {
+      name: 'OrcaRouter', hosts: ['https://api.orcarouter.ai'], note: 'Free models are limited by request rate, and may need a linked GitHub account or a paid purchase. Balance is on the OrcaRouter dashboard.',
+      async check(e, http) {
+        const r = await http({ url: 'https://api.orcarouter.ai/v1/models', headers: bearer(e.key) });
+        return { res: r, rows: [...(r.status === 200 ? modelRows(ids(json(r))) : []), ...rateHeaders(r)] };
+      }
+    },
     aihorde: {
       name: 'AI Horde', hosts: ['https://aihorde.net', 'https://oai.aihorde.net'], note: 'Free and run by volunteers, so replies can be slow.',
       async check(e, http) {
@@ -211,6 +218,7 @@
     openrouter: { base: 'https://openrouter.ai/api/v1' },
     aihorde: { base: 'https://oai.aihorde.net/v1', allFree: true },
     numes: { base: 'https://api.numes.ai/api/v1', auth: true },
+    orcarouter: { base: 'https://api.orcarouter.ai/v1', auth: true },
     venice: { base: 'https://api.venice.ai/api/v1' },
     nicrron: { base: 'https://api.nicrron.ai/v1' },
     aimlapi: { base: 'https://api.aimlapi.com/v1' },
@@ -222,8 +230,8 @@
   // Free chat models only. `known` is false when the list says nothing about price.
   function freeFrom(models, allFree) {
     const chat = models.filter((m) => m.id && (!m.modality || /chat|text$/.test(m.modality)) && (!m.type || /model|text|chat|llm/i.test(m.type)) && (m.architecture?.output_modalities || ['text']).includes('text'));
-    const marked = (m) => /:free$/.test(m.id) || !!m.access_tier || inOut(priceOf(m)).some((v) => v !== undefined);
-    const free = (m) => allFree || /:free$/.test(m.id) || m.access_tier === 'free' || inOut(priceOf(m)).every(isZero);
+    const marked = (m) => /([:-]free|\/free)$/.test(m.id) || !!m.access_tier || inOut(priceOf(m)).some((v) => v !== undefined);
+    const free = (m) => allFree || /([:-]free|\/free)$/.test(m.id) || m.access_tier === 'free' || inOut(priceOf(m)).every(isZero);
     return { ids: [...new Set(chat.filter(free).map((m) => m.id))].sort(), known: !!allFree || models.some(marked) };
   }
   async function freeModels(entry, http) {
@@ -244,14 +252,14 @@
   }
 
   // Keys saved as "Other" or under OpenAI are recognised by their address, never sent somewhere else on a guess.
-  const DOMAINS = { 'venice.ai': 'venice', 'numes.ai': 'numes', 'nicrron.ai': 'nicrron', 'aimlapi.com': 'aimlapi', 'xfield.cloud.brutal.ai': 'brutal', 'aihorde.net': 'aihorde', 'xkiro.com': 'xkiro', 'openrouter.ai': 'openrouter' };
+  const DOMAINS = { 'venice.ai': 'venice', 'numes.ai': 'numes', 'nicrron.ai': 'nicrron', 'aimlapi.com': 'aimlapi', 'xfield.cloud.brutal.ai': 'brutal', 'aihorde.net': 'aihorde', 'xkiro.com': 'xkiro', 'openrouter.ai': 'openrouter', 'orcarouter.ai': 'orcarouter' };
   const hostOf = (s) => { try { return new URL(String(s || '').trim()).hostname; } catch { return ''; } };
   const known = (host) => Object.entries(DOMAINS).find(([d]) => host === d || host.endsWith('.' + d))?.[1];
   function providerFor(e) {
     if (!['openai', 'custom'].includes(e.provider)) return e.provider;
     const host = (e.provider === 'custom' && hostOf(e.testUrl)) || hostOf(e.label);
     if (host) return known(host) || e.provider;
-    return /^sk-xt-/.test(e.key) ? 'xkiro' : e.provider;
+    return /^sk-orca-/.test(e.key) ? 'orcarouter' : /^sk-xt-/.test(e.key) ? 'xkiro' : e.provider;
   }
 
   async function check(entry, http, deep) {
