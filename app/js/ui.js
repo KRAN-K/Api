@@ -391,7 +391,19 @@
       h('p', { className: 'muted' }, g ? `Google account, through ${through || 'Google'}. Used to sync your keys with your Google Drive.` : 'Your keys are only on this device. Sign in under Sync to share them.'),
       h('p', { className: 'muted' }, `${system} · opened ${opened_ ? `with ${opened_.how} at ${opened_.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'earlier'}. ${stays}${auto.onClose ? ', and logs out when closed' : ''}.`));
   }
+  // Keys saved as "Other" move to their built-in provider as soon as the list is shown. Nothing is sent.
+  function adopt() {
+    let moved = 0;
+    for (const e of live()) {
+      const provider = Providers.providerFor(e);
+      if (provider === e.provider) continue;
+      e.provider = provider; e.updatedAt = Date.now(); moved++;
+    }
+    if (moved) save();
+  }
+
   function home() {
+    adopt();
     const search = h('input', { type: 'search', placeholder: 'grep name, provider or note…', value: query });
     const list = h('div', {});
     const stats = h('div', { className: 'stats' });
